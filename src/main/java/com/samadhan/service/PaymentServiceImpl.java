@@ -379,11 +379,42 @@ public class PaymentServiceImpl {
 		    //---------------------------------------------------------
 
 		    double perKmRate = 0;
-		    
-		    if (parcelType == ParcelTypeEnum.Bike || parcelType == ParcelTypeEnum.Car) {
-		    	
-		    	
-		   
+
+		    if (parcelType == ParcelTypeEnum.Bike) {
+
+		    if (distanceInKm <= 50) {
+
+		        perKmRate = 10;
+
+		    } else if (distanceInKm <= 200) {
+
+		        perKmRate = 8;
+
+		    } else if (distanceInKm <= 350) {
+
+		        perKmRate = 6;
+
+		    }
+		    else if (distanceInKm <= 600) {
+
+		        perKmRate = 4;
+
+		    } else if (distanceInKm <= 1000) {
+
+		        perKmRate = 4.5;
+
+		    } else if (distanceInKm <= 5000) {
+
+		        perKmRate = 3.5;
+
+		    }
+		    else {
+
+		        perKmRate = 3;
+
+		    }
+
+		    } else if (parcelType == ParcelTypeEnum.Car) {
 
 		    if (distanceInKm <= 50) {
 
@@ -410,13 +441,13 @@ public class PaymentServiceImpl {
 
 		        perKmRate = 3.5;
 
-		    } 
+		    }
 		    else {
 
 		        perKmRate = 3;
 
 		    }
-		    
+
 		    }
 
 		    //---------------------------------------------------------
