@@ -167,12 +167,12 @@ public class PaymentController {
 	 // Shared by first-purchase (createOrder/verifyPayment) and renew, so both offer the same
 	 // 1/3/6/12-month plans at the same price instead of first-purchase being a fixed 3-month deal.
 	 private int amountForPlan(String plan) {
-		 if (plan == null) return 259900;
-		 if (plan.equalsIgnoreCase("MONTHLY")) return 99900;
-		 if (plan.equalsIgnoreCase("THREE_MONTH")) return 259900;
-		 if (plan.equalsIgnoreCase("SIX_MONTH")) return 559900;
-		 if (plan.equalsIgnoreCase("TWELVE_MONTH")) return 1049900;
-		 return 259900;
+		 if (plan == null) return 139900;
+		 if (plan.equalsIgnoreCase("MONTHLY")) return 49900;
+		 if (plan.equalsIgnoreCase("THREE_MONTH")) return 139900;
+		 if (plan.equalsIgnoreCase("SIX_MONTH")) return 259900;
+		 if (plan.equalsIgnoreCase("TWELVE_MONTH")) return 479900;
+		 return 139900;
 	 }
 
 	 private void applyPlanToSubscription(Subscription subscription, String plan, LocalDate startDate) {
