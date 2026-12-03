@@ -86,10 +86,10 @@ public class PaymentServiceImpl {
     	// Prices/plans kept in sync with PaymentController.amountForPlan — same 4 plans, same
     	// amounts, whether buying for the first time or renewing.
     	return List.of(
-    			new SubscriptionResponse("MONTHLY", 1499.0, Collections.singletonList("1 month")),
-    			new SubscriptionResponse("THREE_MONTH", 4399.0, Collections.singletonList("3 months")),
-    			new SubscriptionResponse("SIX_MONTH", 8599.0, Collections.singletonList("6 months")),
-    			new SubscriptionResponse("TWELVE_MONTH", 16499.0, Collections.singletonList("12 months"))
+    			new SubscriptionResponse("MONTHLY", 499.0, Collections.singletonList("1 month")),
+    			new SubscriptionResponse("THREE_MONTH", 1399.0, Collections.singletonList("3 months")),
+    			new SubscriptionResponse("SIX_MONTH", 2599.0, Collections.singletonList("6 months")),
+    			new SubscriptionResponse("TWELVE_MONTH", 4799.0, Collections.singletonList("12 months"))
     	);
     }
 
@@ -379,11 +379,8 @@ public class PaymentServiceImpl {
 		    //---------------------------------------------------------
 
 		    double perKmRate = 0;
-		    
-		    if (parcelType == ParcelTypeEnum.Bike || parcelType == ParcelTypeEnum.Car) {
-		    	
-		    	
-		   
+
+		    if (parcelType == ParcelTypeEnum.Bike) {
 
 		    if (distanceInKm <= 50) {
 
@@ -391,32 +388,66 @@ public class PaymentServiceImpl {
 
 		    } else if (distanceInKm <= 200) {
 
-		        perKmRate = 9;
+		        perKmRate = 8;
 
 		    } else if (distanceInKm <= 350) {
 
-		        perKmRate = 8;
+		        perKmRate = 6;
 
 		    }
 		    else if (distanceInKm <= 600) {
 
-		        perKmRate = 7;
+		        perKmRate = 4;
 
 		    } else if (distanceInKm <= 1000) {
 
-		        perKmRate = 6;
+		        perKmRate = 4.5;
 
 		    } else if (distanceInKm <= 5000) {
 
+		        perKmRate = 3.5;
+
+		    }
+		    else {
+
+		        perKmRate = 3;
+
+		    }
+
+		    } else if (parcelType == ParcelTypeEnum.Car) {
+
+		    if (distanceInKm <= 50) {
+
+		        perKmRate = 10;
+
+		    } else if (distanceInKm <= 200) {
+
+		        perKmRate = 8;
+
+		    } else if (distanceInKm <= 350) {
+
+		        perKmRate = 6;
+
+		    }
+		    else if (distanceInKm <= 600) {
+
 		        perKmRate = 5;
 
-		    } 
-		    else {
+		    } else if (distanceInKm <= 1000) {
 
 		        perKmRate = 4.5;
 
+		    } else if (distanceInKm <= 5000) {
+
+		        perKmRate = 3.5;
+
 		    }
-		    
+		    else {
+
+		        perKmRate = 3;
+
+		    }
+
 		    }
 
 		    //---------------------------------------------------------
@@ -892,28 +923,28 @@ public class PaymentServiceImpl {
 
 		        if (bikeCC <= 100) {
 
-		            fixedCharge = 500;
+		            fixedCharge = 400;
 		            packaging = 400;
 		            loadingUnloading = 300;
 
 		        }
 		        else if (bikeCC <= 125) {
 
-		            fixedCharge = 600;
+		            fixedCharge = 400;
 		            packaging = 450;
 		            loadingUnloading = 300;
 
 		        }
 		        else if (bikeCC <= 150) {
 
-		            fixedCharge = 800;
+		            fixedCharge = 500;
 		            packaging = 500;
 		            loadingUnloading = 300;
 
 		        }
 		        else if (bikeCC <= 200) {
 
-		            fixedCharge = 1200;
+		            fixedCharge = 800;
 		            packaging = 600;
 		            loadingUnloading = 400;
 
@@ -922,34 +953,34 @@ public class PaymentServiceImpl {
 
 		            // Royal Enfield / KTM
 
-		            fixedCharge = 1500;
+		            fixedCharge = 1000;
 		            packaging = 750;
 		            loadingUnloading = 500;
 
 		        }
 		        else if (bikeCC <= 500) {
 
-		            fixedCharge = 2000;
+		            fixedCharge = 1500;
 		            packaging = 1000;
 		            loadingUnloading = 600;
 
 		        }
 		        else if (bikeCC <= 800) {
 
-		            fixedCharge = 2200;
+		            fixedCharge = 1800;
 		            packaging = 1200;
 		            loadingUnloading = 600;
 
 		        }
 		        else if (bikeCC <= 1200) {
 
-		            fixedCharge = 2500;
+		            fixedCharge = 2000;
 		            packaging = 1200;
 		            loadingUnloading = 700;
 
 		        }  else if (bikeCC <= 2000) {
 
-		            fixedCharge = 3000;
+		            fixedCharge = 2500;
 		            packaging = 1200;
 		            loadingUnloading = 900;
 
@@ -958,7 +989,7 @@ public class PaymentServiceImpl {
 
 		            // Hayabusa / BMW / ZX10R etc.
 
-		            fixedCharge = 3200;
+		            fixedCharge = 3000;
 		            packaging = 1200;
 		            loadingUnloading = 1000;
 
@@ -1130,11 +1161,10 @@ public class PaymentServiceImpl {
 		 }
 
 		    //---------------------------------------------------------
-		    // GST — rides under 100km are handled by individual (non-GST-registered) vendors, who
-		    // can't legally charge GST, so none is added to the price at all for them.
+		    // GST
 		    //---------------------------------------------------------
 
-		    double gst = distanceInKm < 100 ? 0 : rideCalculation * 0.18;
+		    double gst = rideCalculation * 0.18;
 
 		    //---------------------------------------------------------
 		    // TOTAL
@@ -1549,9 +1579,7 @@ public class PaymentServiceImpl {
 	    }
 
 	    double subtotal = rideCost + helperCharge + loading + packaging + laborCost + floorCharge;
-	    // Rides under 100km are handled by individual (non-GST-registered) vendors, who can't
-	    // legally charge GST, so none is added to the price at all for them.
-	    double gst = distance < 100 ? 0 : subtotal * 0.18;
+	    double gst = subtotal * 0.18;
 
 	    response.setVehicle(vehicle.getDisplayName());
 	    response.setRideCost(rideCost);
@@ -1828,44 +1856,44 @@ public class PaymentServiceImpl {
 	        // below are B2B freight pricing with no comparable market reference to benchmark against.
 	        case SCOOTER:
 	        case TWO_WHEELER:
-	            return new VehicleRateConfig(30, 1, 5, 4, 3.5);
+	            return new VehicleRateConfig(40, 1, 5, 4, 3.5);
 
 	        case E_LOADER:
-	            return new VehicleRateConfig(90, 1, 10, 9, 8);
+	            return new VehicleRateConfig(150, 1, 10, 9, 8);
 
 	        case THREE_WHEELER:
-	            return new VehicleRateConfig(120, 1, 13, 11, 10);
+	            return new VehicleRateConfig(180, 1, 13, 11, 10);
 
 	        case EECO:
-	            return new VehicleRateConfig(150, 1, 14, 12, 11);
+	            return new VehicleRateConfig(200, 1, 14, 12, 11);
 
 	        case TATA_ACE:
-	            return new VehicleRateConfig(230, 1, 15, 14, 12);
+	            return new VehicleRateConfig(250, 1, 15, 14, 12);
 
 	        // ---------- Open Body Truck ----------
 	        case PICKUP_8FT:
-	            return new VehicleRateConfig(300, 2, 22, 20, 18);
+	            return new VehicleRateConfig(500, 2, 22, 20, 18);
 
 	        case TRUCK_10FT:
-	            return new VehicleRateConfig(350, 2, 30, 28, 26);
+	            return new VehicleRateConfig(500, 2, 30, 28, 26);
 
 	        case TRUCK_14FT_OPEN:
-	            return new VehicleRateConfig(400, 2, 42, 38, 36);
+	            return new VehicleRateConfig(550, 2, 42, 38, 36);
 
 	        case TRUCK_15FT_OPEN:
-	            return new VehicleRateConfig(450, 2, 46, 41, 37);
+	            return new VehicleRateConfig(550, 2, 46, 41, 37);
 
 	        case TRUCK_17FT_OPEN:
-	            return new VehicleRateConfig(550, 2, 48, 45, 40);
+	            return new VehicleRateConfig(700, 2, 48, 45, 40);
 
 	        case TRUCK_19FT_OPEN:
-	            return new VehicleRateConfig(400, 2, 48, 45, 42);
+	            return new VehicleRateConfig(700, 2, 48, 45, 42);
 
 	        case TRUCK_20FT_OPEN:
-	            return new VehicleRateConfig(600, 2, 53, 49, 44);
+	            return new VehicleRateConfig(800, 2, 53, 49, 44);
 
 	        case TRUCK_22FT_OPEN:
-	            return new VehicleRateConfig(600, 2, 53, 47, 41);
+	            return new VehicleRateConfig(850, 2, 53, 47, 41);
 
 	        case TRUCK_22FT_10TYRE:
 	            return new VehicleRateConfig(850, 2, 82, 72, 64);
@@ -1885,26 +1913,26 @@ public class PaymentServiceImpl {
 	        // ---------- Closed Container ----------
 	        case TRUCK_14FT:
 	        case TRUCK_14FT_CLOSED:
-	            return new VehicleRateConfig(500, 2, 40, 36, 32);
+	            return new VehicleRateConfig(550, 2, 40, 36, 32);
 
 	        case TRUCK_17FT:
 	        case TRUCK_17FT_CLOSED:
-	            return new VehicleRateConfig(550, 2, 58, 50, 44);
+	            return new VehicleRateConfig(700, 2, 58, 50, 44);
 
 	        case TRUCK_19FT:
-	            return new VehicleRateConfig(650, 2, 62, 54, 48);
+	            return new VehicleRateConfig(700, 2, 62, 54, 48);
 
 	        case CONTAINER_7FT:
 	            return new VehicleRateConfig(400, 2, 20, 18, 16);
 
 	        case CONTAINER_8FT:
-	            return new VehicleRateConfig(400, 2, 22, 20, 18);
+	            return new VehicleRateConfig(500, 2, 22, 20, 18);
 
 	        case CONTAINER_10FT:
 	            return new VehicleRateConfig(500, 2, 32, 28, 24);
 
 	        case CONTAINER_20FT:
-	            return new VehicleRateConfig(750, 2, 80, 70, 60);
+	            return new VehicleRateConfig(800, 2, 80, 70, 60);
 
 	        case CONTAINER_22FT:
 	            return new VehicleRateConfig(850, 2, 85, 75, 65);

@@ -167,12 +167,12 @@ public class PaymentController {
 	 // Shared by first-purchase (createOrder/verifyPayment) and renew, so both offer the same
 	 // 1/3/6/12-month plans at the same price instead of first-purchase being a fixed 3-month deal.
 	 private int amountForPlan(String plan) {
-		 if (plan == null) return 439900;
-		 if (plan.equalsIgnoreCase("MONTHLY")) return 149900;
-		 if (plan.equalsIgnoreCase("THREE_MONTH")) return 439900;
-		 if (plan.equalsIgnoreCase("SIX_MONTH")) return 859900;
-		 if (plan.equalsIgnoreCase("TWELVE_MONTH")) return 1649900;
-		 return 439900;
+		 if (plan == null) return 139900;
+		 if (plan.equalsIgnoreCase("MONTHLY")) return 49900;
+		 if (plan.equalsIgnoreCase("THREE_MONTH")) return 139900;
+		 if (plan.equalsIgnoreCase("SIX_MONTH")) return 259900;
+		 if (plan.equalsIgnoreCase("TWELVE_MONTH")) return 479900;
+		 return 139900;
 	 }
 
 	 private void applyPlanToSubscription(Subscription subscription, String plan, LocalDate startDate) {
@@ -513,25 +513,21 @@ public class PaymentController {
 	     totals.setWidth(UnitValue.createPercentValue(100));
 	     totals.setHorizontalAlignment(HorizontalAlignment.RIGHT);
 
-	     if (vendorGstRegistered) {
-	         totals.addCell(totalsCell("Taxable Value", normal, false));
-	         totals.addCell(totalsCell(money.format(taxableValue), normal, false));
+	     // Shown regardless of vendorGstRegistered now — the GST amount is always collected as
+	     // part of the ride price (see PaymentServiceImpl), so the invoice always itemizes it
+	     // instead of silently folding it into a bare "Total Value" with no breakdown.
+	     totals.addCell(totalsCell("Taxable Value", normal, false));
+	     totals.addCell(totalsCell(money.format(taxableValue), normal, false));
 
-	         if (interState) {
-	             totals.addCell(totalsCell("IGST @ 18%", normal, false));
-	             totals.addCell(totalsCell(money.format(totalGst), normal, false));
-	         } else {
-	             totals.addCell(totalsCell("CGST @ 9%", normal, false));
-	             totals.addCell(totalsCell(money.format(cgst), normal, false));
-
-	             totals.addCell(totalsCell("SGST @ 9%", normal, false));
-	             totals.addCell(totalsCell(money.format(sgst), normal, false));
-	         }
+	     if (interState) {
+	         totals.addCell(totalsCell("IGST @ 18%", normal, false));
+	         totals.addCell(totalsCell(money.format(totalGst), normal, false));
 	     } else {
-	         // Bill of Supply — an unregistered supplier can't legally charge GST, so no tax
-	         // breakup is shown at all, just the total value of the supply.
-	         totals.addCell(totalsCell("Total Value", normal, false));
-	         totals.addCell(totalsCell(money.format(grandTotal), normal, false));
+	         totals.addCell(totalsCell("CGST @ 9%", normal, false));
+	         totals.addCell(totalsCell(money.format(cgst), normal, false));
+
+	         totals.addCell(totalsCell("SGST @ 9%", normal, false));
+	         totals.addCell(totalsCell(money.format(sgst), normal, false));
 	     }
 
 	     totals.addCell(totalsCell("Grand Total", bold, true));
@@ -542,16 +538,11 @@ public class PaymentController {
 	     document.add(new Paragraph("\n" + GstInvoiceUtil.amountInWords(grandTotal))
 	             .setFont(bold).setFontSize(9));
 
-	     if (vendorGstRegistered) {
-	         String taxNote = interState
-	                 ? "Note: Inter-state supply (" + safeText(vendorState) + " to " + safeText(pickupState) + ") — IGST charged."
-	                 : "Note: Intra-state supply — CGST + SGST charged.";
-	         document.add(new Paragraph("\n" + taxNote)
-	                 .setFont(normal).setFontSize(8).setFontColor(ColorConstants.GRAY));
-	     } else {
-	         document.add(new Paragraph("\nThis is a Bill of Supply. No GST has been charged as the supplier is not registered under GST.")
-	                 .setFont(normal).setFontSize(8).setFontColor(ColorConstants.GRAY));
-	     }
+	     String taxNote = interState
+	             ? "Note: Inter-state supply (" + safeText(vendorState) + " to " + safeText(pickupState) + ") — IGST charged."
+	             : "Note: Intra-state supply — CGST + SGST charged.";
+	     document.add(new Paragraph("\n" + taxNote)
+	             .setFont(normal).setFontSize(8).setFontColor(ColorConstants.GRAY));
 
 	     document.add(new Paragraph("\nDeclaration: We certify that the particulars given above are true and correct.")
 	             .setFont(normal).setFontSize(8).setFontColor(ColorConstants.DARK_GRAY));
@@ -966,10 +957,32 @@ public class PaymentController {
 	}
 	
 	
+	// Wallet top-up floor — small enough on the vehicle/driver app (Rs 50) that a legitimate
+	// recharge should never hit it, higher on the vendor website (Rs 200) since that's the
+	// account actually paying platform fees out of this balance. Shared endpoint, so the two
+	// client apps are told apart by their JWT's role (VEHICLE vs VENDOR) rather than trusting a
+	// client-supplied flag — the vehicle/driver app's wallet.tsx also validates its own Rs 50
+	// client-side for immediate feedback, but the real enforcement is here, same "client prop
+	// can't be trusted alone" reasoning as the registration-fee amount check above.
+	private static final double MIN_WALLET_RECHARGE_VEHICLE_RUPEES = 50.0;
+	private static final double MIN_WALLET_RECHARGE_VENDOR_RUPEES = 200.0;
+
 	@PostMapping("/wallet/create-order")
 	public Map<String,Object> createOrder(
 	        @RequestParam Long vendorId,
-	        @RequestParam Double amount) throws Exception {
+	        @RequestParam Double amount,
+	        HttpServletRequest httpRequest) throws Exception {
+
+	    String authHeader = httpRequest.getHeader("Authorization");
+	    String jwt = (authHeader != null && authHeader.startsWith("Bearer ")) ? authHeader.substring(7) : null;
+	    String tokenRole = jwt != null ? tokenApi.extractUserRole(jwt) : null;
+	    boolean isVehicleToken = UserRole.VEHICLE.getValue().equalsIgnoreCase(tokenRole);
+	    double minAmount = isVehicleToken ? MIN_WALLET_RECHARGE_VEHICLE_RUPEES : MIN_WALLET_RECHARGE_VENDOR_RUPEES;
+
+	    if (amount == null || amount < minAmount) {
+	        throw new IllegalArgumentException(
+	                "Minimum wallet recharge amount is Rs " + (int) minAmount);
+	    }
 
 	    RazorpayClient client =
 	        paymentService.getPaymentClient();
@@ -1071,8 +1084,9 @@ public class PaymentController {
 	    return ResponseEntity.ok("SUCCESS");
 	}
 
-	// One-time fee every vendor pays to activate their account — Rs 199 for an individual
-	// (owner-operator), Rs 399 for a full (fleet) vendor (see TransferVendor#getRegistrationFeeRupees
+	// One-time fee every vendor pays to activate their account — Rs 1 for an individual
+	// (owner-operator) and Rs 1 for a full (fleet) vendor too (launch promo, normally Rs 199 and
+	// Rs 399 respectively — see TransferVendor#getRegistrationFeeRupees
 	// for why the two live in one place). Blocks creating even a first vehicle, posting
 	// availability, and accepting/creating rides until paid (VehicleServiceImpl#enforceVehicleLimit,
 	// VendorAvailabilityServiceImpl#postAvailability/#updateAvailability, TransferRequestServiceImpl#
@@ -1135,9 +1149,9 @@ public class PaymentController {
 	    int expectedFeePaise = vendor.getRegistrationFeeRupees() * 100;
 
 	    // The signature only proves this is a genuine payment, not that it was for the right
-	    // amount — re-fetch the order and check it's actually this vendor's registration fee (199
-	    // or 399 depending on isIndividual), the same defensive pattern /subscription/verifyPayment
-	    // uses against its plan price.
+	    // amount — re-fetch the order and check it's actually this vendor's registration fee (Rs 1
+	    // for either kind of vendor during the launch promo), the same defensive pattern
+	    // /subscription/verifyPayment uses against its plan price.
 	    RazorpayClient client = paymentService.getPaymentClient();
 	    Order order = client.orders.fetch(req.getRazorpayOrderId());
 	    Integer orderAmountPaise = order.get("amount");
@@ -1175,7 +1189,45 @@ public class PaymentController {
 	    txn.setRazorpayPaymentId(req.getRazorpayPaymentId());
 	    walletTransactionRepository.save(txn);
 
+	    creditNewVendorJoiningBonus(vendor);
+
 	    return ResponseEntity.ok("Registration fee paid — account activated");
+	}
+
+	// Launch promo paired with TransferVendor#getRegistrationFeeRupees' temporary Rs 1 individual
+	// fee: an extra Rs 51 of wallet credit, on top of whatever was actually paid, so a new
+	// individual vendor can accept their first few rides at a discount. Deliberately NOT a
+	// Razorpay-linked credit (razorpayPaymentId left null, matching WalletTransaction's own
+	// documented convention for internal, non-Razorpay entries) -- giving it the real fee
+	// payment's id would make handlePaymentFailed's `countByRazorpayPaymentId(paymentId) > 1`
+	// idempotency check see 2 rows before any reversal ever happened, so it would silently skip
+	// reversing a genuine bank-side failure. Both callers already sit behind an
+	// existsByRazorpayPaymentId(paymentId) guard for the real payment, so this can't double-credit
+	// either. Fleet vendors (also Rs 1 during the promo, but not individual) are not eligible. Delete this method and its
+	// two call sites once the launch promo ends.
+	private static final double NEW_VENDOR_JOINING_BONUS_RUPEES = 51.0;
+
+	private void creditNewVendorJoiningBonus(TransferVendor vendor) {
+	    if (!Boolean.TRUE.equals(vendor.getIsIndividual())) {
+	        return;
+	    }
+
+	    VendorWallet wallet = VendorWalletRepo.findByVendor(vendor.getId());
+	    if (wallet == null) {
+	        wallet = new VendorWallet();
+	        wallet.setBalance(NEW_VENDOR_JOINING_BONUS_RUPEES);
+	    } else {
+	        wallet.setBalance(wallet.getBalance() + NEW_VENDOR_JOINING_BONUS_RUPEES);
+	    }
+	    wallet.setVendor(vendor);
+	    VendorWalletRepo.save(wallet);
+
+	    WalletTransaction bonusTxn = new WalletTransaction();
+	    bonusTxn.setAmount(NEW_VENDOR_JOINING_BONUS_RUPEES);
+	    bonusTxn.setTransactionType("CREDIT");
+	    bonusTxn.setDescription("New Vendor Joining Bonus");
+	    bonusTxn.setVendor(vendor);
+	    walletTransactionRepository.save(bonusTxn);
 	}
 
 	// Safety net for "Razorpay charged the customer, but our server never got to record it" —
@@ -1549,6 +1601,8 @@ public class PaymentController {
 	    txn.setRazorpayOrderId(orderId);
 	    txn.setRazorpayPaymentId(paymentId);
 	    walletTransactionRepository.save(txn);
+
+	    creditNewVendorJoiningBonus(vendor);
 
 	    logger.warn("Webhook reconciled a registration fee the client-side confirmation call apparently missed: "
 	            + "vendor {}, amount {}, payment {}", vendorId, amount, paymentId);

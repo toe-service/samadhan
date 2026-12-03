@@ -17,6 +17,13 @@ public interface TransferRequestRepository   extends JpaRepository<TransferReque
 	@Query(value="select * from transfer_request_details where user_id=:userId AND (is_deleted IS NULL OR is_deleted = 0) ORDER BY request_created_date DESC" ,nativeQuery = true)
 	List<TransferRequestDetails> findTransferRideByUserId(Long userId);
 
+	// First-order discount eligibility check (requestRideTransfer) — whether this user has ever
+	// placed any other order before, regardless of its current status (including PENDING/not yet
+	// completed ones; the discount is a one-time "first order" perk, not a "first completed order"
+	// one). Soft-deleted rows excluded, same convention as every other user-scoped query here.
+	@Query(value="select count(*) from transfer_request_details where user_id=:userId AND (is_deleted IS NULL OR is_deleted = 0)", nativeQuery = true)
+	long countActiveRequestsByUserId(Long userId);
+
 	// Paginated feed backing GET /transfer/rideTransferbyUser/{userId}. statusFilter is one of
 	// PENDING (transfer_status = 0), COMPLETED (transfer_status = 8), OTHER (everything else -
 	// ACCEPTED/DECLINED/READYFORPICKUP/HANDOVER/VEHICLEASSIGNED/ONGOING/YETTOBECOMPLETED/CANCELLED),
@@ -425,6 +432,58 @@ public interface TransferRequestRepository   extends JpaRepository<TransferReque
 	        ")",
 	        nativeQuery = true)
 	RideStatusCounts countRidesByStatusForVendor(@Param("vendorId") Long vendorId);
+
+	// Admin dashboard: platform-wide request counts by status, no vendor scoping and no
+	// geo-eligibility matching (unlike countRidesByStatusForVendor above, which answers "what
+	// could this vendor pick up" rather than "how many requests exist in each status").
+	@Query(value =
+			"SELECT " +
+			"  COUNT(*) AS total, " +
+			"  SUM(CASE WHEN transfer_status = 0 THEN 1 ELSE 0 END) AS pending, " +
+			"  SUM(CASE WHEN transfer_status = 1 THEN 1 ELSE 0 END) AS accepted, " +
+			"  SUM(CASE WHEN transfer_status IN (3,5,6) THEN 1 ELSE 0 END) AS ongoing, " +
+			"  SUM(CASE WHEN transfer_status = 8 THEN 1 ELSE 0 END) AS completed, " +
+			"  SUM(CASE WHEN transfer_status = 9 THEN 1 ELSE 0 END) AS cancelled " +
+			"FROM transfer_request_details " +
+			"WHERE (is_deleted IS NULL OR is_deleted = 0)",
+			nativeQuery = true)
+	AdminRideStatusCounts countAllRidesByStatus();
+
+	// Admin dashboard "Total Earning" — gross value of every COMPLETED ride (what customers paid),
+	// not TransferEaze's own cut (see WalletTransactionRepo#getTotalCommissionEarning for that).
+	@Query(value =
+			"SELECT COALESCE(SUM(ride_cost), 0) FROM transfer_request_details " +
+			"WHERE transfer_status = 8 AND (is_deleted IS NULL OR is_deleted = 0)",
+			nativeQuery = true)
+	Double getTotalEarning();
+
+	// Admin dashboard: platform-wide, paginated request list with full details (vendor, customer,
+	// vehicle/agent, addresses) -- same shape/countQuery convention as
+	// findByVehicleIdOrderByRequestCreatedDateDesc above, just without the vehicle/vendor scoping.
+	// statusFilter mirrors showRidestoVendorsPaged's bucket set.
+	@Query(value = "SELECT trd.* FROM transfer_request_details trd " +
+	        "WHERE (trd.is_deleted IS NULL OR trd.is_deleted = 0) " +
+	        "AND ( " +
+	        "  :statusFilter = 'ALL' " +
+	        "  OR (:statusFilter = 'PENDING' AND trd.transfer_status = 0) " +
+	        "  OR (:statusFilter = 'ACCEPTED' AND trd.transfer_status = 1) " +
+	        "  OR (:statusFilter = 'ONGOING' AND trd.transfer_status IN (3,5,6)) " +
+	        "  OR (:statusFilter = 'COMPLETED' AND trd.transfer_status = 8) " +
+	        "  OR (:statusFilter = 'CANCELLED' AND trd.transfer_status = 9) " +
+	        ") " +
+	        "ORDER BY trd.request_created_date DESC",
+	        countQuery = "SELECT COUNT(*) FROM transfer_request_details trd " +
+	        "WHERE (trd.is_deleted IS NULL OR trd.is_deleted = 0) " +
+	        "AND ( " +
+	        "  :statusFilter = 'ALL' " +
+	        "  OR (:statusFilter = 'PENDING' AND trd.transfer_status = 0) " +
+	        "  OR (:statusFilter = 'ACCEPTED' AND trd.transfer_status = 1) " +
+	        "  OR (:statusFilter = 'ONGOING' AND trd.transfer_status IN (3,5,6)) " +
+	        "  OR (:statusFilter = 'COMPLETED' AND trd.transfer_status = 8) " +
+	        "  OR (:statusFilter = 'CANCELLED' AND trd.transfer_status = 9) " +
+	        ")",
+	        nativeQuery = true)
+	Page<TransferRequestDetails> findAllForAdmin(@Param("statusFilter") String statusFilter, Pageable pageable);
 
 //	@Query(value =
 //	        "SELECT * " +

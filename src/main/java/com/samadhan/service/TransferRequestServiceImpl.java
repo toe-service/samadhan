@@ -340,7 +340,26 @@ public class TransferRequestServiceImpl implements TransferRequestService{
 		if(vendorPickupVehicle != null) {
 			transferRequest.setVendorPickupVehicle(vendorPickupVehicle);
 		}
-		
+
+		// First-order discount: 10% off, funded by TransferEaze rather than the vendor — see
+		// calculateAcceptanceFee/calculateCompletioneFee, which waive the vendor's platform fee
+		// entirely (return 0) whenever firstOrderDiscountApplied is true, instead of charging a fee
+		// proportional to this already-discounted ride_cost.
+		//
+		// Excluded for userType=="Vendor": this is a customer-acquisition incentive for someone
+		// booking through the app/website themselves, not for a vendor manually entering a ride on
+		// a customer's behalf — the latter would also let a vendor grant themselves a zero-fee ride
+		// just by reusing a "new" customer contact.
+		boolean isVendorCreated = userType != null && userType.equalsIgnoreCase("Vendor");
+		Long discountCheckUserId = transferRequest.getUserDetails() != null
+				? transferRequest.getUserDetails().getId() : null;
+		if (!isVendorCreated && discountCheckUserId != null && transferRepo.countActiveRequestsByUserId(discountCheckUserId) == 0) {
+			double discount = Math.round(Math.min(transferRequest.getRideCost() * FIRST_ORDER_DISCOUNT_RATE, FIRST_ORDER_DISCOUNT_CAP_RUPEES) * 100.0) / 100.0;
+			transferRequest.setFirstOrderDiscountApplied(true);
+			transferRequest.setFirstOrderDiscountAmount(discount);
+			transferRequest.setRideCost(transferRequest.getRideCost() - discount);
+		}
+
 		transferRepo.save(transferRequest);
 
 		// The id wasn't known until the save just above, so displayRequestId couldn't be built
@@ -764,6 +783,16 @@ public class TransferRequestServiceImpl implements TransferRequestService{
 	private static final double SUBSCRIBER_ACCEPTANCE_RATE = 0.02;
 	private static final double SUBSCRIBER_COMPLETION_RATE = 0.04;
 
+	// 30% off a user's very first order (requestRideTransfer), capped at Rs 1000, subsidized by
+	// TransferEaze. The vendor isn't just fee-free on these rides (see calculateAcceptanceFee/
+	// calculateCompletioneFee below) — since 30% is MORE than the usual 8-10% commission, waiving
+	// the fee alone would leave the vendor netting less than a normal ride. The gap (discount
+	// actually given minus the commission that would have applied) is credited straight to the
+	// vendor's wallet instead of charged, so a completed first-order ride nets the vendor exactly
+	// what a normal, non-promotional ride would have.
+	private static final double FIRST_ORDER_DISCOUNT_RATE = 0.30;
+	private static final double FIRST_ORDER_DISCOUNT_CAP_RUPEES = 1000.0;
+
 	// Deliberately checked against vendor_status==ACTIVE directly, NOT TransferVendor#isSubscriber()
 	// — isSubscriber() also returns true during the free 15-day trial (Free_SUBSCRIPTION), but the
 	// discounted 8% rate is meant for a paying subscriber only. Free-trial and individual vendors
@@ -773,7 +802,32 @@ public class TransferRequestServiceImpl implements TransferRequestService{
 		return vendor != null && vendor.getVendorStatus() == VendorStatusEnum.ACTIVE;
 	}
 
+	// Gap between what the customer's first-order discount actually cost the vendor in lost
+	// cash collection, and the commission the vendor would normally have paid on this ride —
+	// i.e. how much the vendor needs credited (not just fee-free) to net exactly what a normal
+	// ride nets them. Clamped at 0: if the discount given (e.g. capped at Rs 1000 on a big-ticket
+	// ride) is already smaller than the commission being waived, the fee waiver alone already
+	// covers it and no extra credit is owed.
+	private double firstOrderWalletCreditTotal(TransferVendor vendor, TransferRequestDetails transferdetails) {
+		double discountAmount = transferdetails.getFirstOrderDiscountAmount() != null
+				? transferdetails.getFirstOrderDiscountAmount() : 0.0;
+		double originalRideCost = transferdetails.getRideCost() + discountAmount;
+		double normalCommissionRate = isDiscountedRateVendor(vendor)
+				? (SUBSCRIBER_ACCEPTANCE_RATE * 2 + SUBSCRIBER_COMPLETION_RATE)
+				: (NON_SUBSCRIBER_ACCEPTANCE_RATE * 2 + NON_SUBSCRIBER_COMPLETION_RATE);
+		double normalCommission = originalRideCost * normalCommissionRate;
+		return Math.max(0.0, discountAmount - normalCommission);
+	}
+
 	private double calculateAcceptanceFee(TransferVendor vendor, TransferRequestDetails transferdetails) {
+
+		if (Boolean.TRUE.equals(transferdetails.getFirstOrderDiscountApplied())) {
+			// Charged twice per ride (accept + start) at the same 1:1:2 ratio as the normal
+			// accept:start:complete fee split — each contributes a quarter of the total credit,
+			// completion (below) the other half. Negative so the shared "wallet -= fee" call
+			// sites below add to the vendor's balance instead of deducting from it.
+			return Math.round(-(firstOrderWalletCreditTotal(vendor, transferdetails) * 0.25) * 100.0) / 100.0;
+		}
 
 		double rideCost=transferdetails.getRideCost();
 		double rate = isDiscountedRateVendor(vendor) ? SUBSCRIBER_ACCEPTANCE_RATE : NON_SUBSCRIBER_ACCEPTANCE_RATE;
@@ -782,6 +836,10 @@ public class TransferRequestServiceImpl implements TransferRequestService{
 	}
 
 	private double calculateCompletioneFee(TransferVendor vendor, TransferRequestDetails transferdetails) {
+
+		if (Boolean.TRUE.equals(transferdetails.getFirstOrderDiscountApplied())) {
+			return Math.round(-(firstOrderWalletCreditTotal(vendor, transferdetails) * 0.50) * 100.0) / 100.0;
+		}
 
 		double rideCost=transferdetails.getRideCost();
 		double rate = isDiscountedRateVendor(vendor) ? SUBSCRIBER_COMPLETION_RATE : NON_SUBSCRIBER_COMPLETION_RATE;

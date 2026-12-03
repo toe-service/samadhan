@@ -415,13 +415,43 @@ public class TransferVendor {
 		return vendorStatus == VendorStatusEnum.Free_SUBSCRIPTION || vendorStatus == VendorStatusEnum.ACTIVE;
 	}
 
-	// One-time registration fee amount for THIS vendor — Rs 199 for an individual (owner-operator)
-	// account, Rs 399 for a full (fleet) vendor. Centralized here rather than duplicated as a
-	// ternary in PaymentController and every registrationFeePaid gate (VehicleServiceImpl,
-	// VendorAvailabilityServiceImpl, TransferRequestServiceImpl) so the two numbers only ever live
-	// in one place.
+	// One-time registration fee amount for THIS vendor — Rs 1 for an individual (owner-operator)
+	// account (launch promo, normally Rs 199 — see PaymentController#NEW_VENDOR_JOINING_BONUS_RUPEES
+	// for the matching wallet bonus), Rs 1 for a full (fleet) vendor too (launch promo, normally
+	// Rs 399). Centralized here rather than duplicated as a ternary in PaymentController and every
+	// registrationFeePaid gate (VehicleServiceImpl, VendorAvailabilityServiceImpl,
+	// TransferRequestServiceImpl) so the two numbers only ever live in one place. Revert the "1"s
+	// back to "199"/"399" to end the promo.
 	public int getRegistrationFeeRupees() {
-		return Boolean.TRUE.equals(isIndividual) ? 199 : 399;
+		return Boolean.TRUE.equals(isIndividual) ? 1 : 1;
+	}
+
+	// This vendor's own shareable code (generated once at registration — see
+	// TransferVendorServiceImpl#generateReferralCode), unrelated to id/phone so it's not guessable.
+	// Another vendor fills this in on their own registration form to credit this vendor's wallet.
+	@Column(name = "referral_code")
+	private String referralCode;
+
+	// Which vendor referred this one in, if any — set once at registration, kept only for audit/
+	// display (e.g. "you were referred by X"); the actual Rs 200 credit already happened at that
+	// vendor's registration time and isn't re-derived from this field afterward.
+	@Column(name = "referred_by_vendor_id")
+	private Long referredByVendorId;
+
+	public String getReferralCode() {
+		return referralCode;
+	}
+
+	public void setReferralCode(String referralCode) {
+		this.referralCode = referralCode;
+	}
+
+	public Long getReferredByVendorId() {
+		return referredByVendorId;
+	}
+
+	public void setReferredByVendorId(Long referredByVendorId) {
+		this.referredByVendorId = referredByVendorId;
 	}
 
 	public String getGstNumber() {

@@ -310,6 +310,34 @@ public class TransferRequestDetails {
 		 this.isDeleted = isDeleted;
 	 }
 
+	 // Set once at creation when this was the placing user's very first order (see
+	 // TransferRequestRepository#countActiveRequestsByUserId). The 10% discount is already baked
+	 // into ride_cost itself (discountAmount kept here only for display/audit) — what makes this a
+	 // platform-funded promo rather than a vendor-funded one is that calculateAcceptanceFee/
+	 // calculateCompletioneFee both return 0 whenever this flag is true, instead of a fee
+	 // proportional to the (already-discounted) ride_cost.
+	 @Column(name = "first_order_discount_applied")
+	 private Boolean firstOrderDiscountApplied = false;
+
+	 @Column(name = "first_order_discount_amount")
+	 private Double firstOrderDiscountAmount;
+
+	 public Boolean getFirstOrderDiscountApplied() {
+		 return firstOrderDiscountApplied;
+	 }
+
+	 public void setFirstOrderDiscountApplied(Boolean firstOrderDiscountApplied) {
+		 this.firstOrderDiscountApplied = firstOrderDiscountApplied;
+	 }
+
+	 public Double getFirstOrderDiscountAmount() {
+		 return firstOrderDiscountAmount;
+	 }
+
+	 public void setFirstOrderDiscountAmount(Double firstOrderDiscountAmount) {
+		 this.firstOrderDiscountAmount = firstOrderDiscountAmount;
+	 }
+
 	 @Column(name = "goods_type")
 	 private String goodsType;
 	 

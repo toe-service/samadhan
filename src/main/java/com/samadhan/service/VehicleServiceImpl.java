@@ -16,6 +16,7 @@ import com.samadhan.enums.VehicleCategoryEnum;
 import com.samadhan.enums.VendorPickupVehicleEnum;
 import com.samadhan.enums.VendorStatusEnum;
 import com.samadhan.exception.AccountDisabledException;
+import com.samadhan.exception.DuplicateVehicleNumberException;
 import com.samadhan.exception.RegistrationFeeRequiredException;
 import com.samadhan.exception.VehicleLimitExceededException;
 import com.samadhan.repository.TransferVendorRepository;
@@ -75,6 +76,10 @@ public class VehicleServiceImpl implements VehicleService{
 
 		if (rcFile == null || rcFile.isEmpty()) {
 			throw new IllegalArgumentException("Vehicle RC document is required");
+		}
+
+		if (vehicleNumber != null && vehicleRepo.existsByVehicleNumber(vehicleNumber)) {
+			throw new DuplicateVehicleNumberException("Vehicle number already exists");
 		}
 
 		if (transferVendorId != null) {
@@ -147,7 +152,7 @@ public class VehicleServiceImpl implements VehicleService{
 
 		int activeVehicleCount = vehicleRepo.findByVendorId(transferVendorId).size();
 
-		// One-time registration fee gate — Rs 199 (individual) or Rs 399 (full vendor), see
+		// One-time registration fee gate — Rs 1 (individual) or Rs 1 (full vendor) during the launch promo, see
 		// TransferVendor#getRegistrationFeeRupees. No vendor of either kind can add even their
 		// first vehicle until it's paid (see PaymentController's /pay/registration-fee endpoints).
 		// Checked ahead of either fleet-size limit below since "haven't paid yet" is the more
