@@ -67,6 +67,9 @@ public class TransferVendorServiceImpl implements TransferVendorService{
 	// Welcome credit given to every new vendor's wallet on registration.
 	private static final double SIGNUP_BONUS = 51.0;
 
+	// Credited to the REFERRING vendor's wallet when someone registers using their referral code.
+	private static final double REFERRAL_BONUS_RUPEES = 200.0;
+
 	private final StorageService storageService;
 	
 	  public TransferVendorServiceImpl( StorageService storageService) {
@@ -146,7 +149,8 @@ public class TransferVendorServiceImpl implements TransferVendorService{
 	public TransferVendor registerVendor(String vendorName, String vendorEmail, String vendorContactNumber,
 			String vendorCity, String vendorAddress, String vendorLatitude, String vendorLongitude,
 			MultipartFile aadhaarFile, MultipartFile panFile, MultipartFile signatureFile, String gst,
-			String services, Boolean isIndividual, Boolean termsAccepted, String termsVersion, String termsText)
+			String services, Boolean isIndividual, Boolean termsAccepted, String termsVersion, String termsText,
+			String referralCode)
 			throws ConflictException {
 
 		  boolean hasAadhaar = aadhaarFile != null && !aadhaarFile.isEmpty();
@@ -204,6 +208,19 @@ public class TransferVendorServiceImpl implements TransferVendorService{
 		    vendor.setTermsAcceptedAt(LocalDateTime.now());
 		    vendor.setTermsVersion(termsVersion);
 		    vendor.setTermsText(termsText);
+		    vendor.setReferralCode(generateReferralCode());
+
+		    // Resolved (not credited) before save — the referrer's bonus is credited only after
+		    // this new vendor is fully persisted, same ordering as the new vendor's own signup
+		    // bonus below. An unknown/blank code is silently ignored rather than failing
+		    // registration — this is a bonus perk, not a required field.
+		    TransferVendor referringVendor = (referralCode != null && !referralCode.isBlank())
+		            ? transferVendorRepo.findByReferralCode(referralCode.trim())
+		            : null;
+		    if (referringVendor != null) {
+		        vendor.setReferredByVendorId(referringVendor.getId());
+		    }
+
 		    final TransferVendor finalVendor = vendor;
 		    if (services != null && !services.isBlank()) {
 		        List<VendorService> vendorServiceList = Arrays.stream(services.split(","))
@@ -285,7 +302,51 @@ public class TransferVendorServiceImpl implements TransferVendorService{
 			signupBonus.setDescription("Welcome bonus credited on registration");
 			walletTransactionRepo.save(signupBonus);
 
+			if (referringVendor != null) {
+				creditReferralBonus(referringVendor, vendor);
+			}
+
 		    return vendor;
+	}
+
+	// Credits REFERRAL_BONUS_RUPEES to the referring vendor's own wallet once their referral code
+	// was used by a new vendor at registration — mirrors PaymentController's
+	// creditNewVendorJoiningBonus find-or-create wallet pattern.
+	private void creditReferralBonus(TransferVendor referringVendor, TransferVendor newVendor) {
+		VendorWallet wallet = VendorWalletRepo.findByVendor(referringVendor.getId());
+		if (wallet == null) {
+			wallet = new VendorWallet();
+			wallet.setBalance(REFERRAL_BONUS_RUPEES);
+			wallet.setVendor(referringVendor);
+		} else {
+			wallet.setBalance(wallet.getBalance() + REFERRAL_BONUS_RUPEES);
+		}
+		VendorWalletRepo.save(wallet);
+
+		WalletTransaction referralTxn = new WalletTransaction();
+		referralTxn.setVendor(referringVendor);
+		referralTxn.setAmount(REFERRAL_BONUS_RUPEES);
+		referralTxn.setTransactionType("REFERRAL_BONUS");
+		referralTxn.setDescription("Referral bonus — " + newVendor.getVendorName() + " registered using your referral code");
+		walletTransactionRepo.save(referralTxn);
+	}
+
+	// "TE" + 6 random uppercase alphanumeric chars, e.g. "TEX7K2QF" — unrelated to id/phone so it
+	// isn't guessable, checked against the DB in a loop the same way generateVendorUsername above
+	// resolves collisions.
+	private static final String REFERRAL_CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+	private final java.security.SecureRandom referralCodeRandom = new java.security.SecureRandom();
+
+	private String generateReferralCode() {
+		String candidate;
+		do {
+			StringBuilder sb = new StringBuilder("TE");
+			for (int i = 0; i < 6; i++) {
+				sb.append(REFERRAL_CODE_CHARS.charAt(referralCodeRandom.nextInt(REFERRAL_CODE_CHARS.length())));
+			}
+			candidate = sb.toString();
+		} while (transferVendorRepo.existsByReferralCode(candidate));
+		return candidate;
 	}
 
 	@Override

@@ -74,6 +74,10 @@ public interface TransferVendorRepository extends JpaRepository<TransferVendor, 
 
 	boolean existsByVendorNameIgnoreCase(String vendorName);
 
+	boolean existsByReferralCode(String referralCode);
+
+	TransferVendor findByReferralCode(String referralCode);
+
 	// Admin dashboard summary card counts — platform-wide, no single-vendor scoping (see
 	// AdminVendorStatusCounts for what each bucket means).
 	@Query(value =

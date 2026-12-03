@@ -303,6 +303,7 @@ public class V1UserLoginAndRegistrationController {
         // already-activated vendor was incorrectly shown the "pay to activate" gate again on
         // every subsequent login.
         vendorLoginResponse.setRegistrationFeePaid(transferv.isRegistrationFeePaid());
+        vendorLoginResponse.setReferralCode(transferv.getReferralCode());
 
         ResponseObject<TransferVendorLoginResponse> response = ResponseUtil.populateResponseObject(
                 vendorLoginResponse, AppConstant.USER_LOGIN_SUCCESSFUL, null);

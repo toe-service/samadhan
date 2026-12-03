@@ -426,6 +426,34 @@ public class TransferVendor {
 		return Boolean.TRUE.equals(isIndividual) ? 1 : 1;
 	}
 
+	// This vendor's own shareable code (generated once at registration — see
+	// TransferVendorServiceImpl#generateReferralCode), unrelated to id/phone so it's not guessable.
+	// Another vendor fills this in on their own registration form to credit this vendor's wallet.
+	@Column(name = "referral_code")
+	private String referralCode;
+
+	// Which vendor referred this one in, if any — set once at registration, kept only for audit/
+	// display (e.g. "you were referred by X"); the actual Rs 200 credit already happened at that
+	// vendor's registration time and isn't re-derived from this field afterward.
+	@Column(name = "referred_by_vendor_id")
+	private Long referredByVendorId;
+
+	public String getReferralCode() {
+		return referralCode;
+	}
+
+	public void setReferralCode(String referralCode) {
+		this.referralCode = referralCode;
+	}
+
+	public Long getReferredByVendorId() {
+		return referredByVendorId;
+	}
+
+	public void setReferredByVendorId(Long referredByVendorId) {
+		this.referredByVendorId = referredByVendorId;
+	}
+
 	public String getGstNumber() {
 		return gstNumber;
 	}
