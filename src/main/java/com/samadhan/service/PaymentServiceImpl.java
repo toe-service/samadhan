@@ -1322,7 +1322,7 @@ public class PaymentServiceImpl {
 	        Double pickupLat, Double pickupLng, Double destinationLat, Double destinationLng,
 	        Boolean helperRequired, Integer helperCount, VehicleCategoryEnum vehicleCategory,
 	        serviceTypeEnum serviceType, String homeType, String packingType,
-	        Integer fromFloor, Boolean liftAvailable) throws JsonMappingException, JsonProcessingException {
+	        Integer fromFloor, Boolean liftAvailable, Long userId) throws JsonMappingException, JsonProcessingException {
 
 	    List<BookVehicleCostResponse> list = new ArrayList<>();
 
@@ -1338,6 +1338,8 @@ public class PaymentServiceImpl {
 	    int distanceInMeters = root.path("routes").get(0).path("legs").get(0).path("distance").path("value").asInt();
 	    double distanceInKm = distanceInMeters / 1000.0;
 
+	    boolean isFirstOrder = userId != null && transferRequestRepo.countActiveRequestsByUserId(userId) == 0;
+
 	    for (VendorPickupVehicleEnum vehicle : VendorPickupVehicleEnum.values()) {
 	        BookVehicleCostResponse cost = calculateVehicleFare(
 	                distanceInKm,
@@ -1349,6 +1351,17 @@ public class PaymentServiceImpl {
 	                packingType,     // NEW
 	                fromFloor,       // NEW
 	                liftAvailable);  // NEW
+
+	        // Preview-only — same reasoning as getrideCostCalculation: totalCost stays the real/
+	        // original figure (still sent back as rideCost at booking time), discount fields are
+	        // purely informational for display.
+	        if (isFirstOrder && cost.getTotalCost() != null) {
+	        	double discount = Math.round(Math.min(cost.getTotalCost() * FIRST_ORDER_DISCOUNT_RATE, FIRST_ORDER_DISCOUNT_CAP_RUPEES) * 100.0) / 100.0;
+	        	cost.setFirstOrderDiscountApplied(true);
+	        	cost.setFirstOrderDiscountAmount(discount);
+	        	cost.setFinalEstimatedCost(Math.round((cost.getTotalCost() - discount) * 100.0) / 100.0);
+	        }
+
 	        list.add(cost);
 	    }
 

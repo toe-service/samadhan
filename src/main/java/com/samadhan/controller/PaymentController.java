@@ -790,14 +790,15 @@ public class PaymentController {
 	        @RequestParam(required = false) String  packingType,
 	        @RequestParam(required = false) String  homeType,
 	        @RequestParam(required = false, defaultValue = "0") Integer fromFloor,
-	        @RequestParam(required = false, defaultValue = "false") Boolean liftAvailable) throws JsonMappingException, JsonProcessingException {
+	        @RequestParam(required = false, defaultValue = "false") Boolean liftAvailable,
+	        @RequestParam(required = false) Long userId) throws JsonMappingException, JsonProcessingException {
 
 //		return ResponseEntity.ok(paymentService.getVehicleCostList(pickuplatitude, pickuplongitude, destinationlatitude,
 //				destinationlongitude, helperRequired, helperCount, vehicleCategory, fromFloor, liftAvailable));
-		
+
 		return ResponseEntity.ok(paymentService.getVehicleCostList(pickuplatitude, pickuplongitude, destinationlatitude,
 				destinationlongitude, helperRequired, helperCount, vehicleCategory, serviceType, homeType, packingType,
-				fromFloor, liftAvailable));
+				fromFloor, liftAvailable, userId));
 	}
 	
 	@PostMapping("/free-subscription/createOrder")

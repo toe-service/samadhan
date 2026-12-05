@@ -22,6 +22,36 @@ public class BookVehicleCostResponse {
 
     private double distanceInKm;  // NEW
 
+    // Preview-only, populated when a userId was passed in and this would be their first order —
+    // see PaymentServiceImpl#getVehicleCostList. totalCost above stays the real/original figure.
+    private boolean firstOrderDiscountApplied;
+    private double firstOrderDiscountAmount;
+    private double finalEstimatedCost;
+
+    public boolean isFirstOrderDiscountApplied() {
+        return firstOrderDiscountApplied;
+    }
+
+    public void setFirstOrderDiscountApplied(boolean firstOrderDiscountApplied) {
+        this.firstOrderDiscountApplied = firstOrderDiscountApplied;
+    }
+
+    public double getFirstOrderDiscountAmount() {
+        return firstOrderDiscountAmount;
+    }
+
+    public void setFirstOrderDiscountAmount(double firstOrderDiscountAmount) {
+        this.firstOrderDiscountAmount = firstOrderDiscountAmount;
+    }
+
+    public double getFinalEstimatedCost() {
+        return finalEstimatedCost;
+    }
+
+    public void setFinalEstimatedCost(double finalEstimatedCost) {
+        this.finalEstimatedCost = finalEstimatedCost;
+    }
+
 	public BookVehicleCostResponse(String vehicle, Double rideCost, Double gst, Double loadingUnloading,
 			Double packaging, Double totalCost, Double laborCost, Double floorCharge) {
 		this.vehicle = vehicle;
