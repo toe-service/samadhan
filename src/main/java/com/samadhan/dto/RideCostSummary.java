@@ -11,6 +11,33 @@ public class RideCostSummary {
 	String vendorVehicleType;
 	double distanceInKm;
 	double nonRunningCharge;
+
+	// Preview-only, populated when a userId was passed in and this would be their first order.
+	// totalCost above stays the real/original figure (still sent back as rideCost at booking
+	// time) — finalEstimatedCost is just what the customer would actually end up paying.
+	boolean firstOrderDiscountApplied;
+	double firstOrderDiscountAmount;
+	double finalEstimatedCost;
+
+	public boolean isFirstOrderDiscountApplied() {
+		return firstOrderDiscountApplied;
+	}
+	public void setFirstOrderDiscountApplied(boolean firstOrderDiscountApplied) {
+		this.firstOrderDiscountApplied = firstOrderDiscountApplied;
+	}
+	public double getFirstOrderDiscountAmount() {
+		return firstOrderDiscountAmount;
+	}
+	public void setFirstOrderDiscountAmount(double firstOrderDiscountAmount) {
+		this.firstOrderDiscountAmount = firstOrderDiscountAmount;
+	}
+	public double getFinalEstimatedCost() {
+		return finalEstimatedCost;
+	}
+	public void setFinalEstimatedCost(double finalEstimatedCost) {
+		this.finalEstimatedCost = finalEstimatedCost;
+	}
+
 	public double getDistanceInKm() {
 		return distanceInKm;
 	}

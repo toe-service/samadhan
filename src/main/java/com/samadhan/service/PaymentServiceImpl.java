@@ -18,6 +18,7 @@ import com.samadhan.enums.VehicleCategoryEnum;
 import com.samadhan.enums.VendorPickupVehicleEnum;
 import com.samadhan.enums.serviceTypeEnum;
 import com.samadhan.repository.PaymentRepository;
+import com.samadhan.repository.TransferRequestRepository;
 import com.samadhan.response.SubscriptionResponse;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -59,6 +60,15 @@ public class PaymentServiceImpl {
 
     @Autowired
     PaymentRepository PaymentRepo;
+
+    @Autowired
+    TransferRequestRepository transferRequestRepo;
+
+    // Mirrors TransferRequestServiceImpl's FIRST_ORDER_DISCOUNT_RATE/CAP — kept in sync manually
+    // since this is a read-only preview (no order exists yet to attach the real discount fields
+    // to) while that one is the authoritative calculation applied at actual booking time.
+    private static final double FIRST_ORDER_DISCOUNT_RATE = 0.30;
+    private static final double FIRST_ORDER_DISCOUNT_CAP_RUPEES = 1000.0;
 
     public RazorpayClient getPaymentClient() throws RazorpayException {
         return new RazorpayClient(key,secret);
@@ -338,7 +348,7 @@ public class PaymentServiceImpl {
 	public RideCostSummary getrideCostCalculation(String pickuplatitude, String pickuplongitude,
 			String destinationlatitude, String destinationlongitude, ParcelTypeEnum parcelType, CarModelEnum carModel,
 			BikeModelEnum bikeModel, Double parcelWeight, String cc, Double length, Double width, Double heigth, DimensionUnit dimensionUnit,
-			Boolean isMovable)
+			Boolean isMovable, Long userId)
 					throws JsonMappingException, JsonProcessingException {
 
 		String url = "https://maps.googleapis.com/maps/api/directions/json?origin=" + pickuplatitude + ","
@@ -1204,6 +1214,19 @@ public class PaymentServiceImpl {
 		    rideSummary.setTotalCost(totalCost);
 
 		    rideSummary.setNonRunningCharge(nonRunningCharge);
+
+		    // First-order discount preview — purely informational (no order exists yet). totalCost
+		    // is deliberately left as the ORIGINAL, undiscounted figure: this is still what the
+		    // client sends back as rideCost if they go on to book, and the real discount is applied
+		    // exactly once, authoritatively, by TransferRequestServiceImpl#requestRideTransfer at
+		    // that point — applying it here too would double-discount. finalEstimatedCost is the
+		    // preview-only "what you'd actually pay" figure for display.
+		    if (userId != null && transferRequestRepo.countActiveRequestsByUserId(userId) == 0) {
+		    	double discount = Math.round(Math.min(totalCost * FIRST_ORDER_DISCOUNT_RATE, FIRST_ORDER_DISCOUNT_CAP_RUPEES) * 100.0) / 100.0;
+		    	rideSummary.setFirstOrderDiscountApplied(true);
+		    	rideSummary.setFirstOrderDiscountAmount(discount);
+		    	rideSummary.setFinalEstimatedCost(Math.round((totalCost - discount) * 100.0) / 100.0);
+		    }
 
 		    return rideSummary;
 

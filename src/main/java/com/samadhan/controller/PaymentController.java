@@ -747,13 +747,14 @@ public class PaymentController {
             @RequestParam(required = false) Double heigth,
             @RequestParam(required = false) String cc,
             @RequestParam(required = false, defaultValue = "INCH") DimensionUnit dimensionUnit,
-            @RequestParam(required = false, defaultValue = "true") Boolean isMovable) {
+            @RequestParam(required = false, defaultValue = "true") Boolean isMovable,
+            @RequestParam(required = false) Long userId) {
 
 	    try {
 
 			RideCostSummary rideCostCalculation = paymentService.getrideCostCalculation(pickuplatitude, pickuplongitude,
 					destinationlatitude, destinationlongitude, parcelType, carModel, bikeModel, parcelWeight, cc,
-					length, width, heigth, dimensionUnit, isMovable);
+					length, width, heigth, dimensionUnit, isMovable, userId);
 
 	        return ResponseEntity.ok(
 	                ResponseUtil.populateResponseObject(
