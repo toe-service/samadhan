@@ -38,9 +38,13 @@ import com.samadhan.enums.UserRole;
 import com.samadhan.enums.VehicleCategoryEnum;
 import com.samadhan.enums.VendorPickupVehicleEnum;
 import com.samadhan.enums.serviceTypeEnum;
+import com.samadhan.entity.Driver;
+import com.samadhan.entity.Vehicle;
+import com.samadhan.repository.DriverRepository;
 import com.samadhan.repository.PaymentRepository;
 import com.samadhan.repository.TransferRequestRepository;
 import com.samadhan.repository.TransferVendorRepository;
+import com.samadhan.repository.VehicleRepository;
 import com.samadhan.repository.VendorWalletRepository;
 import com.samadhan.repository.WalletTransactionRepo;
 import com.samadhan.service.PaymentService;
@@ -136,6 +140,12 @@ public class PaymentController {
 	 TokenApi tokenApi;
 
 	 @Autowired
+	 VehicleRepository vehicleRepo;
+
+	 @Autowired
+	 DriverRepository driverRepo;
+
+	 @Autowired
 	 StorageService storageService;
 
 	 @Autowired
@@ -162,6 +172,41 @@ public class PaymentController {
 			 logger.warn("Payment signature verification failed for order {}: {}", razorpayOrderId, e.getMessage());
 			 return false;
 		 }
+	 }
+
+	 // The caller's own JWT must correspond to the vendor being credited/activated — but "the
+	 // caller" isn't always a vendor's own login. An individual (owner-operator) vendor who drives
+	 // their own vehicle, or an agent/driver topping up the vendor they work for, legitimately logs
+	 // in via /v1/role-login as a VEHICLE or DRIVER instead — and that JWT's userId is the
+	 // vehicle's/driver's own id, not the vendor's. Previously this only ever accepted a VENDOR-role
+	 // token, so every vehicle/driver-app payment (wallet recharge, registration fee) failed with
+	 // "not authorized" even though Razorpay had already genuinely charged the right vendor.
+	 private boolean isAuthorizedForVendorWallet(String jwt, Long targetVendorId) {
+		 if (jwt == null || targetVendorId == null) {
+			 return false;
+		 }
+		 Long tokenUserId = tokenApi.extractUserId(jwt);
+		 if (tokenUserId == null) {
+			 return false;
+		 }
+		 String role = tokenApi.extractUserRole(jwt);
+		 if (role == null) {
+			 return false;
+		 }
+		 if (role.equalsIgnoreCase(UserRole.VENDOR.getValue())) {
+			 return tokenUserId.equals(targetVendorId);
+		 }
+		 if (role.equalsIgnoreCase(UserRole.VEHICLE.getValue())) {
+			 Vehicle vehicle = vehicleRepo.findById(tokenUserId).orElse(null);
+			 return vehicle != null && vehicle.getTransferVendor() != null
+					 && targetVendorId.equals(vehicle.getTransferVendor().getId());
+		 }
+		 if (role.equalsIgnoreCase(UserRole.DRIVER.getValue())) {
+			 Driver driver = driverRepo.findById(tokenUserId).orElse(null);
+			 return driver != null && driver.getTransferVendor() != null
+					 && targetVendorId.equals(driver.getTransferVendor().getId());
+		 }
+		 return false;
 	 }
 
 	 // Shared by first-purchase (createOrder/verifyPayment) and renew, so both offer the same
@@ -1017,12 +1062,12 @@ public class PaymentController {
 	        return ResponseEntity.badRequest().body("Invalid Signature");
 	    }
 
-	    // The caller's own JWT must be the vendor being credited — otherwise any authenticated
-	    // vendor/driver/customer could top up someone else's wallet using their own genuine payment.
+	    // The caller must be the vendor being credited, or a vehicle/driver belonging to that
+	    // vendor (owner-operators and agents log in via /v1/role-login, not a vendor login) —
+	    // otherwise any authenticated vendor/driver/customer could top up someone else's wallet.
 	    String authHeader = httpRequest.getHeader("Authorization");
 	    String jwt = (authHeader != null && authHeader.startsWith("Bearer ")) ? authHeader.substring(7) : null;
-	    Long tokenVendorId = jwt != null ? tokenApi.extractUserId(jwt) : null;
-	    if (tokenVendorId == null || !tokenVendorId.equals(request.getVendorId())) {
+	    if (!isAuthorizedForVendorWallet(jwt, request.getVendorId())) {
 	        throw new AccessDeniedException("You are not authorized to credit this vendor's wallet");
 	    }
 
@@ -1133,8 +1178,7 @@ public class PaymentController {
 	    // vendor/driver/customer could activate (and credit the wallet of) someone else's account.
 	    String authHeader = httpRequest.getHeader("Authorization");
 	    String jwt = (authHeader != null && authHeader.startsWith("Bearer ")) ? authHeader.substring(7) : null;
-	    Long tokenVendorId = jwt != null ? tokenApi.extractUserId(jwt) : null;
-	    if (tokenVendorId == null || !tokenVendorId.equals(req.getVendorId())) {
+	    if (!isAuthorizedForVendorWallet(jwt, req.getVendorId())) {
 	        throw new AccessDeniedException("You are not authorized to activate this vendor's account");
 	    }
 
