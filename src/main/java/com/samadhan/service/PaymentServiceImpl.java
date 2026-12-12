@@ -464,8 +464,7 @@ public class PaymentServiceImpl {
 		    // COMMON VARIABLES
 		    //---------------------------------------------------------
 
-		    // Flat 5% pricing increase across every distance tier (Bike/Car parcel).
-		    double distanceCharge = distanceInKm * perKmRate * 1.05;
+		    double distanceCharge = distanceInKm * perKmRate;
 
 		    double fixedCharge = 0;
 
@@ -652,8 +651,7 @@ public class PaymentServiceImpl {
 		        	     weightMultiplier = 3.5 + Math.ceil((chargeableWeight - 500) / 100.0) * 0.2;
 		        	 }
 
-		        	 // Flat 5% pricing increase across every distance tier (Package >100km).
-		        	 distanceCharge = distanceInKm * perKmRatePackage * weightMultiplier * 1.05;
+		        	 distanceCharge = distanceInKm * perKmRatePackage * weightMultiplier;
 
 				        //-------------------------------------------------
 				        // Small Package
@@ -1655,34 +1653,31 @@ public class PaymentServiceImpl {
 
 	private double calculateDistanceCost(double distance, VehicleRateConfig config) {
 
-		double cost;
 		if (distance <= config.includedKm) {
-			cost = config.baseFare;
-		} else {
-			cost = config.baseFare;
-			double remaining = distance - config.includedKm;
-
-			// Included Km -> 20 Km
-			double slab1 = Math.min(remaining, 20 - config.includedKm);
-			cost += slab1 * config.rate0To20;
-			remaining -= slab1;
-
-			// 20 -> 50 Km
-			if (remaining > 0) {
-				double slab2 = Math.min(remaining, 30);
-				cost += slab2 * config.rate20To50;
-				remaining -= slab2;
-			}
-
-			// Above 50 Km
-			if (remaining > 0) {
-				cost += remaining * config.rateAbove50;
-			}
+			return config.baseFare;
 		}
 
-		// Flat 5% pricing increase across every distance tier (Book Vehicle + the
-		// Package <=100km path, which shares this same rate-config pricing).
-		return cost * 1.05;
+		double cost = config.baseFare;
+		double remaining = distance - config.includedKm;
+
+		// Included Km -> 20 Km
+		double slab1 = Math.min(remaining, 20 - config.includedKm);
+		cost += slab1 * config.rate0To20;
+		remaining -= slab1;
+
+		// 20 -> 50 Km
+		if (remaining > 0) {
+			double slab2 = Math.min(remaining, 30);
+			cost += slab2 * config.rate20To50;
+			remaining -= slab2;
+		}
+
+		// Above 50 Km
+		if (remaining > 0) {
+			cost += remaining * config.rateAbove50;
+		}
+
+		return cost;
 	}
 
 	// ---- NEW: home shifting labor cost by home size ----
