@@ -35,7 +35,6 @@ import com.samadhan.exception.WalletLowBalanceException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -48,6 +47,7 @@ import com.samadhan.dto.RideFeedResponse;
 import com.google.api.client.util.Objects;
 import com.google.firebase.messaging.FirebaseMessagingException;
 import com.samadhan.entity.CancelledRequest;
+import com.samadhan.entity.DiscountSettings;
 import com.samadhan.entity.Driver;
 import com.samadhan.entity.ParcelDetails;
 import com.samadhan.entity.Ride;
@@ -105,13 +105,13 @@ public class TransferRequestServiceImpl implements TransferRequestService{
 	 @Autowired(required = false)
 	 private org.springframework.mail.javamail.JavaMailSender mailSender;
 
-	 // Kill switch for the first-order discount (30% off, capped Rs 1000 — see
-	 // FIRST_ORDER_DISCOUNT_RATE/CAP below). Defaults to on (current behavior) so omitting the
-	 // property anywhere doesn't silently disable it. Mirrored in PaymentServiceImpl's two preview
-	 // endpoints (rideCostCalculation/bookVehicleCostList) so a disabled discount doesn't still
-	 // advertise itself in the quote shown before booking.
-	 @Value("${discount.first-order.enabled:true}")
-	 private boolean firstOrderDiscountEnabled;
+	 // DB-backed config for the first-order discount: on/off, discount %, Rs cap, and vendor
+	 // bonus % — all editable as a single row in discount_settings without a redeploy. See
+	 // DiscountSettingsService for the defaults a fresh row gets. Mirrored in PaymentServiceImpl's
+	 // two preview endpoints (rideCostCalculation/bookVehicleCostList) so a disabled/changed
+	 // discount doesn't still advertise the old behavior in the quote shown before booking.
+	 @Autowired
+	 private DiscountSettingsService discountSettingsService;
 
 	 @org.springframework.beans.factory.annotation.Value("${spring.mail.username:}")
 	 private String mailUsername;
@@ -362,9 +362,11 @@ public class TransferRequestServiceImpl implements TransferRequestService{
 		boolean isVendorCreated = userType != null && userType.equalsIgnoreCase("Vendor");
 		Long discountCheckUserId = transferRequest.getUserDetails() != null
 				? transferRequest.getUserDetails().getId() : null;
-		if (firstOrderDiscountEnabled && !isVendorCreated && discountCheckUserId != null
+		DiscountSettings discountSettings = discountSettingsService.getSettings();
+		if (discountSettings.isEnabled() && !isVendorCreated && discountCheckUserId != null
 				&& transferRepo.countActiveRequestsByUserId(discountCheckUserId) == 0) {
-			double discount = Math.round(Math.min(transferRequest.getRideCost() * FIRST_ORDER_DISCOUNT_RATE, FIRST_ORDER_DISCOUNT_CAP_RUPEES) * 100.0) / 100.0;
+			double discount = Math.round(Math.min(transferRequest.getRideCost() * discountSettings.getDiscountRate(),
+					discountSettings.getDiscountCapRupees()) * 100.0) / 100.0;
 			transferRequest.setFirstOrderDiscountApplied(true);
 			transferRequest.setFirstOrderDiscountAmount(discount);
 			transferRequest.setRideCost(transferRequest.getRideCost() - discount);
@@ -793,16 +795,6 @@ public class TransferRequestServiceImpl implements TransferRequestService{
 	private static final double SUBSCRIBER_ACCEPTANCE_RATE = 0.02;
 	private static final double SUBSCRIBER_COMPLETION_RATE = 0.04;
 
-	// 30% off a user's very first order (requestRideTransfer), capped at Rs 1000, subsidized by
-	// TransferEaze. The vendor isn't just fee-free on these rides (see calculateAcceptanceFee/
-	// calculateCompletioneFee below) — since 30% is MORE than the usual 8-10% commission, waiving
-	// the fee alone would leave the vendor netting less than a normal ride. The gap (discount
-	// actually given minus the commission that would have applied) is credited straight to the
-	// vendor's wallet instead of charged, so a completed first-order ride nets the vendor exactly
-	// what a normal, non-promotional ride would have.
-	private static final double FIRST_ORDER_DISCOUNT_RATE = 0.30;
-	private static final double FIRST_ORDER_DISCOUNT_CAP_RUPEES = 1000.0;
-
 	// Deliberately checked against vendor_status==ACTIVE directly, NOT TransferVendor#isSubscriber()
 	// — isSubscriber() also returns true during the free 15-day trial (Free_SUBSCRIPTION), but the
 	// discounted 8% rate is meant for a paying subscriber only. Free-trial and individual vendors
@@ -812,21 +804,28 @@ public class TransferRequestServiceImpl implements TransferRequestService{
 		return vendor != null && vendor.getVendorStatus() == VendorStatusEnum.ACTIVE;
 	}
 
-	// Gap between what the customer's first-order discount actually cost the vendor in lost
-	// cash collection, and the commission the vendor would normally have paid on this ride —
-	// i.e. how much the vendor needs credited (not just fee-free) to net exactly what a normal
-	// ride nets them. Clamped at 0: if the discount given (e.g. capped at Rs 1000 on a big-ticket
-	// ride) is already smaller than the commission being waived, the fee waiver alone already
-	// covers it and no extra credit is owed.
-	private double firstOrderWalletCreditTotal(TransferVendor vendor, TransferRequestDetails transferdetails) {
+	// Vendor's wallet bonus on a first-order-discounted ride: whatever's left of the ALREADY-
+	// CAPPED discount (transferdetails.getFirstOrderDiscountAmount(), set once at booking time —
+	// see requestRideTransfer) after subtracting TransferEaze's own share of the original ride
+	// cost (DiscountSettings.platformShareRate, itself capped at discountCapRupees since
+	// TransferEaze's share alone can exceed the cap on a big-ticket ride). This is purely a
+	// budget split for computing the bonus — TransferEaze's share is NOT a charge to the vendor's
+	// wallet; the vendor stays fee-free on these rides either way (see calculateAcceptanceFee/
+	// calculateCompletioneFee below). Naturally bounded by the discount cap, since the bonus can
+	// never exceed what's left of an already-capped number.
+	//
+	// Example (30% discount / 10% platform share, both capped at Rs 1000): a Rs 7,450 ride's
+	// discount caps at Rs 1000; TransferEaze's share is min(745, 1000)=745; vendor bonus =
+	// 1000-745 = Rs 255. A Rs 20,000 ride: discount caps at Rs 1000; TransferEaze's share is
+	// min(2000, 1000)=1000 (also capped); vendor bonus = 1000-1000 = Rs 0.
+	private double firstOrderWalletCreditTotal(TransferRequestDetails transferdetails) {
 		double discountAmount = transferdetails.getFirstOrderDiscountAmount() != null
 				? transferdetails.getFirstOrderDiscountAmount() : 0.0;
 		double originalRideCost = transferdetails.getRideCost() + discountAmount;
-		double normalCommissionRate = isDiscountedRateVendor(vendor)
-				? (SUBSCRIBER_ACCEPTANCE_RATE * 2 + SUBSCRIBER_COMPLETION_RATE)
-				: (NON_SUBSCRIBER_ACCEPTANCE_RATE * 2 + NON_SUBSCRIBER_COMPLETION_RATE);
-		double normalCommission = originalRideCost * normalCommissionRate;
-		return Math.max(0.0, discountAmount - normalCommission);
+		DiscountSettings settings = discountSettingsService.getSettings();
+		double platformShareRate = settings.getPlatformShareRate() != null ? settings.getPlatformShareRate() : 0.10;
+		double transferEazeShare = Math.min(originalRideCost * platformShareRate, settings.getDiscountCapRupees());
+		return Math.round(Math.max(0.0, discountAmount - transferEazeShare) * 100.0) / 100.0;
 	}
 
 	private double calculateAcceptanceFee(TransferVendor vendor, TransferRequestDetails transferdetails) {
@@ -836,7 +835,7 @@ public class TransferRequestServiceImpl implements TransferRequestService{
 			// accept:start:complete fee split — each contributes a quarter of the total credit,
 			// completion (below) the other half. Negative so the shared "wallet -= fee" call
 			// sites below add to the vendor's balance instead of deducting from it.
-			return Math.round(-(firstOrderWalletCreditTotal(vendor, transferdetails) * 0.25) * 100.0) / 100.0;
+			return Math.round(-(firstOrderWalletCreditTotal(transferdetails) * 0.25) * 100.0) / 100.0;
 		}
 
 		double rideCost=transferdetails.getRideCost();
@@ -848,7 +847,7 @@ public class TransferRequestServiceImpl implements TransferRequestService{
 	private double calculateCompletioneFee(TransferVendor vendor, TransferRequestDetails transferdetails) {
 
 		if (Boolean.TRUE.equals(transferdetails.getFirstOrderDiscountApplied())) {
-			return Math.round(-(firstOrderWalletCreditTotal(vendor, transferdetails) * 0.50) * 100.0) / 100.0;
+			return Math.round(-(firstOrderWalletCreditTotal(transferdetails) * 0.50) * 100.0) / 100.0;
 		}
 
 		double rideCost=transferdetails.getRideCost();

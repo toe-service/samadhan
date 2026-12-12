@@ -8,6 +8,7 @@ import com.razorpay.RazorpayClient;
 import com.razorpay.RazorpayException;
 import com.samadhan.dto.BookVehicleCostResponse;
 import com.samadhan.dto.RideCostSummary;
+import com.samadhan.entity.DiscountSettings;
 import com.samadhan.entity.Subscription;
 import com.samadhan.enums.BikeModelEnum;
 import com.samadhan.enums.CarModelEnum;
@@ -64,17 +65,13 @@ public class PaymentServiceImpl {
     @Autowired
     TransferRequestRepository transferRequestRepo;
 
-    // Mirrors TransferRequestServiceImpl's FIRST_ORDER_DISCOUNT_RATE/CAP — kept in sync manually
-    // since this is a read-only preview (no order exists yet to attach the real discount fields
-    // to) while that one is the authoritative calculation applied at actual booking time.
-    private static final double FIRST_ORDER_DISCOUNT_RATE = 0.30;
-    private static final double FIRST_ORDER_DISCOUNT_CAP_RUPEES = 1000.0;
-
-    // Mirrors TransferRequestServiceImpl's firstOrderDiscountEnabled kill switch — same property,
-    // same default — so a disabled discount doesn't still show up in the pre-booking quote only
-    // to vanish once the ride is actually created.
-    @Value("${discount.first-order.enabled:true}")
-    private boolean firstOrderDiscountEnabled;
+    // Same DB-backed config TransferRequestServiceImpl uses (discount_settings, via
+    // DiscountSettingsService) — read fresh here too since this is a read-only preview (no order
+    // exists yet to attach the real discount fields to) while that one is the authoritative
+    // calculation applied at actual booking time. Keeping both reads hitting the same row (rather
+    // than each caching its own copy) is what keeps preview and booking from ever disagreeing.
+    @Autowired
+    private DiscountSettingsService discountSettingsService;
 
     public RazorpayClient getPaymentClient() throws RazorpayException {
         return new RazorpayClient(key,secret);
@@ -1229,8 +1226,10 @@ public class PaymentServiceImpl {
 		    // exactly once, authoritatively, by TransferRequestServiceImpl#requestRideTransfer at
 		    // that point — applying it here too would double-discount. finalEstimatedCost is the
 		    // preview-only "what you'd actually pay" figure for display.
-		    if (firstOrderDiscountEnabled && userId != null && transferRequestRepo.countActiveRequestsByUserId(userId) == 0) {
-		    	double discount = Math.round(Math.min(totalCost * FIRST_ORDER_DISCOUNT_RATE, FIRST_ORDER_DISCOUNT_CAP_RUPEES) * 100.0) / 100.0;
+		    DiscountSettings discountSettings = discountSettingsService.getSettings();
+		    if (discountSettings.isEnabled() && userId != null && transferRequestRepo.countActiveRequestsByUserId(userId) == 0) {
+		    	double discount = Math.round(Math.min(totalCost * discountSettings.getDiscountRate(),
+		    			discountSettings.getDiscountCapRupees()) * 100.0) / 100.0;
 		    	rideSummary.setFirstOrderDiscountApplied(true);
 		    	rideSummary.setFirstOrderDiscountAmount(discount);
 		    	rideSummary.setFinalEstimatedCost(Math.round((totalCost - discount) * 100.0) / 100.0);
@@ -1346,7 +1345,8 @@ public class PaymentServiceImpl {
 	    int distanceInMeters = root.path("routes").get(0).path("legs").get(0).path("distance").path("value").asInt();
 	    double distanceInKm = distanceInMeters / 1000.0;
 
-	    boolean isFirstOrder = firstOrderDiscountEnabled && userId != null
+	    DiscountSettings discountSettings = discountSettingsService.getSettings();
+	    boolean isFirstOrder = discountSettings.isEnabled() && userId != null
 	            && transferRequestRepo.countActiveRequestsByUserId(userId) == 0;
 
 	    for (VendorPickupVehicleEnum vehicle : VendorPickupVehicleEnum.values()) {
@@ -1365,7 +1365,8 @@ public class PaymentServiceImpl {
 	        // original figure (still sent back as rideCost at booking time), discount fields are
 	        // purely informational for display.
 	        if (isFirstOrder && cost.getTotalCost() != null) {
-	        	double discount = Math.round(Math.min(cost.getTotalCost() * FIRST_ORDER_DISCOUNT_RATE, FIRST_ORDER_DISCOUNT_CAP_RUPEES) * 100.0) / 100.0;
+	        	double discount = Math.round(Math.min(cost.getTotalCost() * discountSettings.getDiscountRate(),
+	        			discountSettings.getDiscountCapRupees()) * 100.0) / 100.0;
 	        	cost.setFirstOrderDiscountApplied(true);
 	        	cost.setFirstOrderDiscountAmount(discount);
 	        	cost.setFinalEstimatedCost(Math.round((cost.getTotalCost() - discount) * 100.0) / 100.0);
