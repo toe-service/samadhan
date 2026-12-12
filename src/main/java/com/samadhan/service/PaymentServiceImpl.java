@@ -70,6 +70,12 @@ public class PaymentServiceImpl {
     private static final double FIRST_ORDER_DISCOUNT_RATE = 0.30;
     private static final double FIRST_ORDER_DISCOUNT_CAP_RUPEES = 1000.0;
 
+    // Mirrors TransferRequestServiceImpl's firstOrderDiscountEnabled kill switch — same property,
+    // same default — so a disabled discount doesn't still show up in the pre-booking quote only
+    // to vanish once the ride is actually created.
+    @Value("${discount.first-order.enabled:true}")
+    private boolean firstOrderDiscountEnabled;
+
     public RazorpayClient getPaymentClient() throws RazorpayException {
         return new RazorpayClient(key,secret);
     }
@@ -1223,7 +1229,7 @@ public class PaymentServiceImpl {
 		    // exactly once, authoritatively, by TransferRequestServiceImpl#requestRideTransfer at
 		    // that point — applying it here too would double-discount. finalEstimatedCost is the
 		    // preview-only "what you'd actually pay" figure for display.
-		    if (userId != null && transferRequestRepo.countActiveRequestsByUserId(userId) == 0) {
+		    if (firstOrderDiscountEnabled && userId != null && transferRequestRepo.countActiveRequestsByUserId(userId) == 0) {
 		    	double discount = Math.round(Math.min(totalCost * FIRST_ORDER_DISCOUNT_RATE, FIRST_ORDER_DISCOUNT_CAP_RUPEES) * 100.0) / 100.0;
 		    	rideSummary.setFirstOrderDiscountApplied(true);
 		    	rideSummary.setFirstOrderDiscountAmount(discount);
@@ -1340,7 +1346,8 @@ public class PaymentServiceImpl {
 	    int distanceInMeters = root.path("routes").get(0).path("legs").get(0).path("distance").path("value").asInt();
 	    double distanceInKm = distanceInMeters / 1000.0;
 
-	    boolean isFirstOrder = userId != null && transferRequestRepo.countActiveRequestsByUserId(userId) == 0;
+	    boolean isFirstOrder = firstOrderDiscountEnabled && userId != null
+	            && transferRequestRepo.countActiveRequestsByUserId(userId) == 0;
 
 	    for (VendorPickupVehicleEnum vehicle : VendorPickupVehicleEnum.values()) {
 	        BookVehicleCostResponse cost = calculateVehicleFare(

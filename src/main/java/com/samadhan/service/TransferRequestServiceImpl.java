@@ -35,6 +35,7 @@ import com.samadhan.exception.WalletLowBalanceException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -103,6 +104,14 @@ public class TransferRequestServiceImpl implements TransferRequestService{
 	 // profile so this bean always exists, but it's only actually usable once MAIL_USERNAME is set.
 	 @Autowired(required = false)
 	 private org.springframework.mail.javamail.JavaMailSender mailSender;
+
+	 // Kill switch for the first-order discount (30% off, capped Rs 1000 — see
+	 // FIRST_ORDER_DISCOUNT_RATE/CAP below). Defaults to on (current behavior) so omitting the
+	 // property anywhere doesn't silently disable it. Mirrored in PaymentServiceImpl's two preview
+	 // endpoints (rideCostCalculation/bookVehicleCostList) so a disabled discount doesn't still
+	 // advertise itself in the quote shown before booking.
+	 @Value("${discount.first-order.enabled:true}")
+	 private boolean firstOrderDiscountEnabled;
 
 	 @org.springframework.beans.factory.annotation.Value("${spring.mail.username:}")
 	 private String mailUsername;
@@ -353,7 +362,8 @@ public class TransferRequestServiceImpl implements TransferRequestService{
 		boolean isVendorCreated = userType != null && userType.equalsIgnoreCase("Vendor");
 		Long discountCheckUserId = transferRequest.getUserDetails() != null
 				? transferRequest.getUserDetails().getId() : null;
-		if (!isVendorCreated && discountCheckUserId != null && transferRepo.countActiveRequestsByUserId(discountCheckUserId) == 0) {
+		if (firstOrderDiscountEnabled && !isVendorCreated && discountCheckUserId != null
+				&& transferRepo.countActiveRequestsByUserId(discountCheckUserId) == 0) {
 			double discount = Math.round(Math.min(transferRequest.getRideCost() * FIRST_ORDER_DISCOUNT_RATE, FIRST_ORDER_DISCOUNT_CAP_RUPEES) * 100.0) / 100.0;
 			transferRequest.setFirstOrderDiscountApplied(true);
 			transferRequest.setFirstOrderDiscountAmount(discount);
