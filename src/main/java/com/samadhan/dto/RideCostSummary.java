@@ -19,6 +19,13 @@ public class RideCostSummary {
 	double firstOrderDiscountAmount;
 	double finalEstimatedCost;
 
+	// The CONFIGURED discount rate (DiscountSettings.discountRate * 100, e.g. 30.0 for 30%) —
+	// NOT firstOrderDiscountAmount/totalCost*100. Once the Rs cap kicks in on a big-ticket ride,
+	// that ratio collapses to whatever the cap works out to (e.g. 5% on a Rs 20,000 ride) even
+	// though the configured rate is still 30% — this field is what the frontend should show as
+	// the discount label instead of back-computing a misleading "effective %" from the capped amount.
+	double firstOrderDiscountRatePercent;
+
 	public boolean isFirstOrderDiscountApplied() {
 		return firstOrderDiscountApplied;
 	}
@@ -30,6 +37,12 @@ public class RideCostSummary {
 	}
 	public void setFirstOrderDiscountAmount(double firstOrderDiscountAmount) {
 		this.firstOrderDiscountAmount = firstOrderDiscountAmount;
+	}
+	public double getFirstOrderDiscountRatePercent() {
+		return firstOrderDiscountRatePercent;
+	}
+	public void setFirstOrderDiscountRatePercent(double firstOrderDiscountRatePercent) {
+		this.firstOrderDiscountRatePercent = firstOrderDiscountRatePercent;
 	}
 	public double getFinalEstimatedCost() {
 		return finalEstimatedCost;

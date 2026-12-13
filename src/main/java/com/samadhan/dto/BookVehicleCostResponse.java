@@ -28,6 +28,12 @@ public class BookVehicleCostResponse {
     private double firstOrderDiscountAmount;
     private double finalEstimatedCost;
 
+    // The CONFIGURED discount rate (DiscountSettings.discountRate * 100, e.g. 30.0 for 30%) —
+    // see the matching field on RideCostSummary for why this must come from here, not be
+    // back-computed as firstOrderDiscountAmount/totalCost*100 on the frontend (that ratio breaks
+    // down once the Rs cap kicks in on a big-ticket ride).
+    private double firstOrderDiscountRatePercent;
+
     public boolean isFirstOrderDiscountApplied() {
         return firstOrderDiscountApplied;
     }
@@ -42,6 +48,14 @@ public class BookVehicleCostResponse {
 
     public void setFirstOrderDiscountAmount(double firstOrderDiscountAmount) {
         this.firstOrderDiscountAmount = firstOrderDiscountAmount;
+    }
+
+    public double getFirstOrderDiscountRatePercent() {
+        return firstOrderDiscountRatePercent;
+    }
+
+    public void setFirstOrderDiscountRatePercent(double firstOrderDiscountRatePercent) {
+        this.firstOrderDiscountRatePercent = firstOrderDiscountRatePercent;
     }
 
     public double getFinalEstimatedCost() {

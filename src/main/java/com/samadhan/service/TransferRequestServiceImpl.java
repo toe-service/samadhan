@@ -575,13 +575,19 @@ public class TransferRequestServiceImpl implements TransferRequestService{
 		walletRepository.save(wallet);
 		alertLowWalletBalanceIfJustCrossed(balanceBeforeFee, wallet, transferVendor);
 
-		WalletTransaction walletTransaction=new WalletTransaction();
-		walletTransaction.setAmount(acceptanceFee);
-		walletTransaction.setTransactionType("Ride Acceptance Fee");
-		walletTransaction.setVendor(transferVendor);
-		walletTransaction.setTransferRequestDetail(transferdetails);
+		// Skip logging a zero-amount entry — e.g. a first-order-discount ride where the
+		// discount and TransferEaze's share both hit the Rs cap, leaving no bonus (see
+		// firstOrderWalletCreditTotal). A "+Rs0.00" row carries no information for the vendor
+		// and just clutters their wallet history; the balance update above still runs either way.
+		if (acceptanceFee != 0) {
+			WalletTransaction walletTransaction=new WalletTransaction();
+			walletTransaction.setAmount(acceptanceFee);
+			walletTransaction.setTransactionType("Ride Acceptance Fee");
+			walletTransaction.setVendor(transferVendor);
+			walletTransaction.setTransferRequestDetail(transferdetails);
 
-		walletTransactionRepo.save(walletTransaction);
+			walletTransactionRepo.save(walletTransaction);
+		}
 		}
 
 		if(transferApproval==2) {
@@ -717,13 +723,17 @@ public class TransferRequestServiceImpl implements TransferRequestService{
 			walletRepository.save(wallet);
 			alertLowWalletBalanceIfJustCrossed(balanceBeforeFee, wallet, transferVendor);
 
-			WalletTransaction walletTransaction = new WalletTransaction();
-			walletTransaction.setAmount(acceptanceFee);
-			walletTransaction.setTransactionType("Ride Acceptance Fee");
-			walletTransaction.setVendor(transferVendor);
-			walletTransaction.setTransferRequestDetail(transferdetails);
+			// Skip logging a zero-amount entry — see the matching comment on the other
+			// acceptance-fee site above.
+			if (acceptanceFee != 0) {
+				WalletTransaction walletTransaction = new WalletTransaction();
+				walletTransaction.setAmount(acceptanceFee);
+				walletTransaction.setTransactionType("Ride Acceptance Fee");
+				walletTransaction.setVendor(transferVendor);
+				walletTransaction.setTransferRequestDetail(transferdetails);
 
-			walletTransactionRepo.save(walletTransaction);
+				walletTransactionRepo.save(walletTransaction);
+			}
 		}
 
 		}
@@ -1046,13 +1056,17 @@ public class TransferRequestServiceImpl implements TransferRequestService{
 			walletRepository.save(wallet);
 			alertLowWalletBalanceIfJustCrossed(balanceBeforeFee, wallet, transferVendor);
 
-			WalletTransaction walletTransaction=new WalletTransaction();
-			walletTransaction.setAmount(acceptanceFee);
-			walletTransaction.setTransactionType("Ride Start Fee");
-			walletTransaction.setVendor(transferVendor);
-			walletTransaction.setTransferRequestDetail(transfer);
-			
-			walletTransactionRepo.save(walletTransaction);
+			// Skip logging a zero-amount entry — see the matching comment on the
+			// acceptance-fee sites above.
+			if (acceptanceFee != 0) {
+				WalletTransaction walletTransaction=new WalletTransaction();
+				walletTransaction.setAmount(acceptanceFee);
+				walletTransaction.setTransactionType("Ride Start Fee");
+				walletTransaction.setVendor(transferVendor);
+				walletTransaction.setTransferRequestDetail(transfer);
+
+				walletTransactionRepo.save(walletTransaction);
+			}
 
 			}
 
@@ -1140,13 +1154,17 @@ public class TransferRequestServiceImpl implements TransferRequestService{
 			walletRepository.save(wallet);
 			alertLowWalletBalanceIfJustCrossed(balanceBeforeFee, wallet, transferVendor);
 
-			WalletTransaction walletTransaction=new WalletTransaction();
-			walletTransaction.setAmount(acceptanceFee);
-			walletTransaction.setTransactionType("Ride Completion Fee");
-			walletTransaction.setVendor(transferVendor);
-			walletTransaction.setTransferRequestDetail(transferdetails);
-			
-			walletTransactionRepo.save(walletTransaction);
+			// Skip logging a zero-amount entry — see the matching comment on the
+			// acceptance-fee sites above.
+			if (acceptanceFee != 0) {
+				WalletTransaction walletTransaction=new WalletTransaction();
+				walletTransaction.setAmount(acceptanceFee);
+				walletTransaction.setTransactionType("Ride Completion Fee");
+				walletTransaction.setVendor(transferVendor);
+				walletTransaction.setTransferRequestDetail(transferdetails);
+
+				walletTransactionRepo.save(walletTransaction);
+			}
 
 			}
 

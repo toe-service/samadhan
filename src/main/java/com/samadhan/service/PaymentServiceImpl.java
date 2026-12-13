@@ -1232,6 +1232,7 @@ public class PaymentServiceImpl {
 		    			discountSettings.getDiscountCapRupees()) * 100.0) / 100.0;
 		    	rideSummary.setFirstOrderDiscountApplied(true);
 		    	rideSummary.setFirstOrderDiscountAmount(discount);
+		    	rideSummary.setFirstOrderDiscountRatePercent(discountSettings.getDiscountRate() * 100.0);
 		    	rideSummary.setFinalEstimatedCost(Math.round((totalCost - discount) * 100.0) / 100.0);
 		    }
 
@@ -1369,6 +1370,7 @@ public class PaymentServiceImpl {
 	        			discountSettings.getDiscountCapRupees()) * 100.0) / 100.0;
 	        	cost.setFirstOrderDiscountApplied(true);
 	        	cost.setFirstOrderDiscountAmount(discount);
+	        	cost.setFirstOrderDiscountRatePercent(discountSettings.getDiscountRate() * 100.0);
 	        	cost.setFinalEstimatedCost(Math.round((cost.getTotalCost() - discount) * 100.0) / 100.0);
 	        }
 
