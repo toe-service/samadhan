@@ -47,6 +47,7 @@ import com.samadhan.dto.RideFeedResponse;
 import com.google.api.client.util.Objects;
 import com.google.firebase.messaging.FirebaseMessagingException;
 import com.samadhan.entity.CancelledRequest;
+import com.samadhan.entity.DiscountSettings;
 import com.samadhan.entity.Driver;
 import com.samadhan.entity.ParcelDetails;
 import com.samadhan.entity.Ride;
@@ -103,6 +104,14 @@ public class TransferRequestServiceImpl implements TransferRequestService{
 	 // profile so this bean always exists, but it's only actually usable once MAIL_USERNAME is set.
 	 @Autowired(required = false)
 	 private org.springframework.mail.javamail.JavaMailSender mailSender;
+
+	 // DB-backed config for the first-order discount: on/off, discount %, Rs cap, and vendor
+	 // bonus % — all editable as a single row in discount_settings without a redeploy. See
+	 // DiscountSettingsService for the defaults a fresh row gets. Mirrored in PaymentServiceImpl's
+	 // two preview endpoints (rideCostCalculation/bookVehicleCostList) so a disabled/changed
+	 // discount doesn't still advertise the old behavior in the quote shown before booking.
+	 @Autowired
+	 private DiscountSettingsService discountSettingsService;
 
 	 @org.springframework.beans.factory.annotation.Value("${spring.mail.username:}")
 	 private String mailUsername;
@@ -340,7 +349,29 @@ public class TransferRequestServiceImpl implements TransferRequestService{
 		if(vendorPickupVehicle != null) {
 			transferRequest.setVendorPickupVehicle(vendorPickupVehicle);
 		}
-		
+
+		// First-order discount: 10% off, funded by TransferEaze rather than the vendor — see
+		// calculateAcceptanceFee/calculateCompletioneFee, which waive the vendor's platform fee
+		// entirely (return 0) whenever firstOrderDiscountApplied is true, instead of charging a fee
+		// proportional to this already-discounted ride_cost.
+		//
+		// Excluded for userType=="Vendor": this is a customer-acquisition incentive for someone
+		// booking through the app/website themselves, not for a vendor manually entering a ride on
+		// a customer's behalf — the latter would also let a vendor grant themselves a zero-fee ride
+		// just by reusing a "new" customer contact.
+		boolean isVendorCreated = userType != null && userType.equalsIgnoreCase("Vendor");
+		Long discountCheckUserId = transferRequest.getUserDetails() != null
+				? transferRequest.getUserDetails().getId() : null;
+		DiscountSettings discountSettings = discountSettingsService.getSettings();
+		if (discountSettings.isEnabled() && !isVendorCreated && discountCheckUserId != null
+				&& transferRepo.countActiveRequestsByUserId(discountCheckUserId) == 0) {
+			double discount = Math.round(Math.min(transferRequest.getRideCost() * discountSettings.getDiscountRate(),
+					discountSettings.getDiscountCapRupees()) * 100.0) / 100.0;
+			transferRequest.setFirstOrderDiscountApplied(true);
+			transferRequest.setFirstOrderDiscountAmount(discount);
+			transferRequest.setRideCost(transferRequest.getRideCost() - discount);
+		}
+
 		transferRepo.save(transferRequest);
 
 		// The id wasn't known until the save just above, so displayRequestId couldn't be built
@@ -544,13 +575,19 @@ public class TransferRequestServiceImpl implements TransferRequestService{
 		walletRepository.save(wallet);
 		alertLowWalletBalanceIfJustCrossed(balanceBeforeFee, wallet, transferVendor);
 
-		WalletTransaction walletTransaction=new WalletTransaction();
-		walletTransaction.setAmount(acceptanceFee);
-		walletTransaction.setTransactionType("Ride Acceptance Fee");
-		walletTransaction.setVendor(transferVendor);
-		walletTransaction.setTransferRequestDetail(transferdetails);
+		// Skip logging a zero-amount entry — e.g. a first-order-discount ride where the
+		// discount and TransferEaze's share both hit the Rs cap, leaving no bonus (see
+		// firstOrderWalletCreditTotal). A "+Rs0.00" row carries no information for the vendor
+		// and just clutters their wallet history; the balance update above still runs either way.
+		if (acceptanceFee != 0) {
+			WalletTransaction walletTransaction=new WalletTransaction();
+			walletTransaction.setAmount(acceptanceFee);
+			walletTransaction.setTransactionType("Ride Acceptance Fee");
+			walletTransaction.setVendor(transferVendor);
+			walletTransaction.setTransferRequestDetail(transferdetails);
 
-		walletTransactionRepo.save(walletTransaction);
+			walletTransactionRepo.save(walletTransaction);
+		}
 		}
 
 		if(transferApproval==2) {
@@ -686,13 +723,17 @@ public class TransferRequestServiceImpl implements TransferRequestService{
 			walletRepository.save(wallet);
 			alertLowWalletBalanceIfJustCrossed(balanceBeforeFee, wallet, transferVendor);
 
-			WalletTransaction walletTransaction = new WalletTransaction();
-			walletTransaction.setAmount(acceptanceFee);
-			walletTransaction.setTransactionType("Ride Acceptance Fee");
-			walletTransaction.setVendor(transferVendor);
-			walletTransaction.setTransferRequestDetail(transferdetails);
+			// Skip logging a zero-amount entry — see the matching comment on the other
+			// acceptance-fee site above.
+			if (acceptanceFee != 0) {
+				WalletTransaction walletTransaction = new WalletTransaction();
+				walletTransaction.setAmount(acceptanceFee);
+				walletTransaction.setTransactionType("Ride Acceptance Fee");
+				walletTransaction.setVendor(transferVendor);
+				walletTransaction.setTransferRequestDetail(transferdetails);
 
-			walletTransactionRepo.save(walletTransaction);
+				walletTransactionRepo.save(walletTransaction);
+			}
 		}
 
 		}
@@ -773,7 +814,39 @@ public class TransferRequestServiceImpl implements TransferRequestService{
 		return vendor != null && vendor.getVendorStatus() == VendorStatusEnum.ACTIVE;
 	}
 
+	// Vendor's wallet bonus on a first-order-discounted ride: whatever's left of the ALREADY-
+	// CAPPED discount (transferdetails.getFirstOrderDiscountAmount(), set once at booking time —
+	// see requestRideTransfer) after subtracting TransferEaze's own share of the original ride
+	// cost (DiscountSettings.platformShareRate, itself capped at discountCapRupees since
+	// TransferEaze's share alone can exceed the cap on a big-ticket ride). This is purely a
+	// budget split for computing the bonus — TransferEaze's share is NOT a charge to the vendor's
+	// wallet; the vendor stays fee-free on these rides either way (see calculateAcceptanceFee/
+	// calculateCompletioneFee below). Naturally bounded by the discount cap, since the bonus can
+	// never exceed what's left of an already-capped number.
+	//
+	// Example (30% discount / 10% platform share, both capped at Rs 1000): a Rs 7,450 ride's
+	// discount caps at Rs 1000; TransferEaze's share is min(745, 1000)=745; vendor bonus =
+	// 1000-745 = Rs 255. A Rs 20,000 ride: discount caps at Rs 1000; TransferEaze's share is
+	// min(2000, 1000)=1000 (also capped); vendor bonus = 1000-1000 = Rs 0.
+	private double firstOrderWalletCreditTotal(TransferRequestDetails transferdetails) {
+		double discountAmount = transferdetails.getFirstOrderDiscountAmount() != null
+				? transferdetails.getFirstOrderDiscountAmount() : 0.0;
+		double originalRideCost = transferdetails.getRideCost() + discountAmount;
+		DiscountSettings settings = discountSettingsService.getSettings();
+		double platformShareRate = settings.getPlatformShareRate() != null ? settings.getPlatformShareRate() : 0.10;
+		double transferEazeShare = Math.min(originalRideCost * platformShareRate, settings.getDiscountCapRupees());
+		return Math.round(Math.max(0.0, discountAmount - transferEazeShare) * 100.0) / 100.0;
+	}
+
 	private double calculateAcceptanceFee(TransferVendor vendor, TransferRequestDetails transferdetails) {
+
+		if (Boolean.TRUE.equals(transferdetails.getFirstOrderDiscountApplied())) {
+			// Charged twice per ride (accept + start) at the same 1:1:2 ratio as the normal
+			// accept:start:complete fee split — each contributes a quarter of the total credit,
+			// completion (below) the other half. Negative so the shared "wallet -= fee" call
+			// sites below add to the vendor's balance instead of deducting from it.
+			return Math.round(-(firstOrderWalletCreditTotal(transferdetails) * 0.25) * 100.0) / 100.0;
+		}
 
 		double rideCost=transferdetails.getRideCost();
 		double rate = isDiscountedRateVendor(vendor) ? SUBSCRIBER_ACCEPTANCE_RATE : NON_SUBSCRIBER_ACCEPTANCE_RATE;
@@ -782,6 +855,10 @@ public class TransferRequestServiceImpl implements TransferRequestService{
 	}
 
 	private double calculateCompletioneFee(TransferVendor vendor, TransferRequestDetails transferdetails) {
+
+		if (Boolean.TRUE.equals(transferdetails.getFirstOrderDiscountApplied())) {
+			return Math.round(-(firstOrderWalletCreditTotal(transferdetails) * 0.50) * 100.0) / 100.0;
+		}
 
 		double rideCost=transferdetails.getRideCost();
 		double rate = isDiscountedRateVendor(vendor) ? SUBSCRIBER_COMPLETION_RATE : NON_SUBSCRIBER_COMPLETION_RATE;
@@ -979,13 +1056,17 @@ public class TransferRequestServiceImpl implements TransferRequestService{
 			walletRepository.save(wallet);
 			alertLowWalletBalanceIfJustCrossed(balanceBeforeFee, wallet, transferVendor);
 
-			WalletTransaction walletTransaction=new WalletTransaction();
-			walletTransaction.setAmount(acceptanceFee);
-			walletTransaction.setTransactionType("Ride Start Fee");
-			walletTransaction.setVendor(transferVendor);
-			walletTransaction.setTransferRequestDetail(transfer);
-			
-			walletTransactionRepo.save(walletTransaction);
+			// Skip logging a zero-amount entry — see the matching comment on the
+			// acceptance-fee sites above.
+			if (acceptanceFee != 0) {
+				WalletTransaction walletTransaction=new WalletTransaction();
+				walletTransaction.setAmount(acceptanceFee);
+				walletTransaction.setTransactionType("Ride Start Fee");
+				walletTransaction.setVendor(transferVendor);
+				walletTransaction.setTransferRequestDetail(transfer);
+
+				walletTransactionRepo.save(walletTransaction);
+			}
 
 			}
 
@@ -1073,13 +1154,17 @@ public class TransferRequestServiceImpl implements TransferRequestService{
 			walletRepository.save(wallet);
 			alertLowWalletBalanceIfJustCrossed(balanceBeforeFee, wallet, transferVendor);
 
-			WalletTransaction walletTransaction=new WalletTransaction();
-			walletTransaction.setAmount(acceptanceFee);
-			walletTransaction.setTransactionType("Ride Completion Fee");
-			walletTransaction.setVendor(transferVendor);
-			walletTransaction.setTransferRequestDetail(transferdetails);
-			
-			walletTransactionRepo.save(walletTransaction);
+			// Skip logging a zero-amount entry — see the matching comment on the
+			// acceptance-fee sites above.
+			if (acceptanceFee != 0) {
+				WalletTransaction walletTransaction=new WalletTransaction();
+				walletTransaction.setAmount(acceptanceFee);
+				walletTransaction.setTransactionType("Ride Completion Fee");
+				walletTransaction.setVendor(transferVendor);
+				walletTransaction.setTransferRequestDetail(transferdetails);
+
+				walletTransactionRepo.save(walletTransaction);
+			}
 
 			}
 

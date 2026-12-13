@@ -10,6 +10,7 @@ public class TransferVendorLoginResponse {
     private Long expiresIn;
     private Boolean isIndividual;
     private Boolean registrationFeePaid;
+    private String referralCode;
 
     public Long getVendorId() {
         return vendorId;
@@ -81,5 +82,13 @@ public class TransferVendorLoginResponse {
 
     public void setRegistrationFeePaid(Boolean registrationFeePaid) {
         this.registrationFeePaid = registrationFeePaid;
+    }
+
+    public String getReferralCode() {
+        return referralCode;
+    }
+
+    public void setReferralCode(String referralCode) {
+        this.referralCode = referralCode;
     }
 }

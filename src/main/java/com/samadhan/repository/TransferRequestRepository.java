@@ -17,6 +17,13 @@ public interface TransferRequestRepository   extends JpaRepository<TransferReque
 	@Query(value="select * from transfer_request_details where user_id=:userId AND (is_deleted IS NULL OR is_deleted = 0) ORDER BY request_created_date DESC" ,nativeQuery = true)
 	List<TransferRequestDetails> findTransferRideByUserId(Long userId);
 
+	// First-order discount eligibility check (requestRideTransfer) — whether this user has ever
+	// placed any other order before, regardless of its current status (including PENDING/not yet
+	// completed ones; the discount is a one-time "first order" perk, not a "first completed order"
+	// one). Soft-deleted rows excluded, same convention as every other user-scoped query here.
+	@Query(value="select count(*) from transfer_request_details where user_id=:userId AND (is_deleted IS NULL OR is_deleted = 0)", nativeQuery = true)
+	long countActiveRequestsByUserId(Long userId);
+
 	// Paginated feed backing GET /transfer/rideTransferbyUser/{userId}. statusFilter is one of
 	// PENDING (transfer_status = 0), COMPLETED (transfer_status = 8), OTHER (everything else -
 	// ACCEPTED/DECLINED/READYFORPICKUP/HANDOVER/VEHICLEASSIGNED/ONGOING/YETTOBECOMPLETED/CANCELLED),

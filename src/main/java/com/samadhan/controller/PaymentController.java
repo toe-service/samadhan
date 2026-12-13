@@ -792,13 +792,14 @@ public class PaymentController {
             @RequestParam(required = false) Double heigth,
             @RequestParam(required = false) String cc,
             @RequestParam(required = false, defaultValue = "INCH") DimensionUnit dimensionUnit,
-            @RequestParam(required = false, defaultValue = "true") Boolean isMovable) {
+            @RequestParam(required = false, defaultValue = "true") Boolean isMovable,
+            @RequestParam(required = false) Long userId) {
 
 	    try {
 
 			RideCostSummary rideCostCalculation = paymentService.getrideCostCalculation(pickuplatitude, pickuplongitude,
 					destinationlatitude, destinationlongitude, parcelType, carModel, bikeModel, parcelWeight, cc,
-					length, width, heigth, dimensionUnit, isMovable);
+					length, width, heigth, dimensionUnit, isMovable, userId);
 
 	        return ResponseEntity.ok(
 	                ResponseUtil.populateResponseObject(
@@ -834,14 +835,15 @@ public class PaymentController {
 	        @RequestParam(required = false) String  packingType,
 	        @RequestParam(required = false) String  homeType,
 	        @RequestParam(required = false, defaultValue = "0") Integer fromFloor,
-	        @RequestParam(required = false, defaultValue = "false") Boolean liftAvailable) throws JsonMappingException, JsonProcessingException {
+	        @RequestParam(required = false, defaultValue = "false") Boolean liftAvailable,
+	        @RequestParam(required = false) Long userId) throws JsonMappingException, JsonProcessingException {
 
 //		return ResponseEntity.ok(paymentService.getVehicleCostList(pickuplatitude, pickuplongitude, destinationlatitude,
 //				destinationlongitude, helperRequired, helperCount, vehicleCategory, fromFloor, liftAvailable));
-		
+
 		return ResponseEntity.ok(paymentService.getVehicleCostList(pickuplatitude, pickuplongitude, destinationlatitude,
 				destinationlongitude, helperRequired, helperCount, vehicleCategory, serviceType, homeType, packingType,
-				fromFloor, liftAvailable));
+				fromFloor, liftAvailable, userId));
 	}
 	
 	@PostMapping("/free-subscription/createOrder")

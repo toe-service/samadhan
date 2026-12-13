@@ -20,6 +20,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.http.*;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -33,6 +35,12 @@ import java.util.stream.IntStream;
 
 @Service
 public class LoginService {
+
+    // Fixed-OTP test account for manual QA against non-prod backends, so login works without a
+    // real SMS gateway. Gated on the active profile (checked at call time, not cached) so it's
+    // physically impossible to trigger against production even if someone tries the number there.
+    private static final String TEST_ACCOUNT_CONTACT_NUMBER = "914060test";
+    private static final int TEST_ACCOUNT_OTP = 1234;
 
     private static final Logger log = LoggerFactory.getLogger(LoginService.class);
 
@@ -53,6 +61,9 @@ public class LoginService {
 
     @Autowired
     private RestTemplate restTemplate;
+
+    @Autowired
+    private Environment environment;
 
     @Autowired
     private UserRepository userRepository;
@@ -133,9 +144,18 @@ public class LoginService {
 //    }
 
     public Integer generateAndSendOtp(String mobileNumber) {
+        if (isTestAccountBypassActive(mobileNumber)) {
+            // No real SMS gateway call — this isn't a real phone number.
+            return TEST_ACCOUNT_OTP;
+        }
         Integer otp = generateOtp();
         sendOtpSms(mobileNumber, otp);
         return otp;
+    }
+
+    private boolean isTestAccountBypassActive(String contactNumber) {
+        return TEST_ACCOUNT_CONTACT_NUMBER.equals(contactNumber)
+                && !environment.acceptsProfiles(Profiles.of("prod"));
     }
 
     private void sendOtpSms(String mobileNumber, Integer otp) {

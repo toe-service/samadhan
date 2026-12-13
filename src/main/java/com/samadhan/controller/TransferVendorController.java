@@ -64,10 +64,11 @@ public class TransferVendorController {
 	        @RequestParam(required = false) Boolean isIndividual,
 	        @RequestParam(required = false) Boolean termsAccepted,
 	        @RequestParam(required = false) String termsVersion,
-	        @RequestParam(required = false) String termsText
+	        @RequestParam(required = false) String termsText,
+	        @RequestParam(required = false) String referralCode
 	) throws ConflictException {
 
-		TransferVendor resp = transferVendorService.registerVendor(vendorName, vendorEmail, vendorContactNumber, vendorCity, vendorAddress, vendorLatitude, vendorLongitude, aadhaarFile,panFile, signatureFile, gst, services, isIndividual, termsAccepted, termsVersion, termsText );
+		TransferVendor resp = transferVendorService.registerVendor(vendorName, vendorEmail, vendorContactNumber, vendorCity, vendorAddress, vendorLatitude, vendorLongitude, aadhaarFile,panFile, signatureFile, gst, services, isIndividual, termsAccepted, termsVersion, termsText, referralCode );
 		return resp;
 	}
 

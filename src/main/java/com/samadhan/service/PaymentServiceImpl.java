@@ -8,6 +8,7 @@ import com.razorpay.RazorpayClient;
 import com.razorpay.RazorpayException;
 import com.samadhan.dto.BookVehicleCostResponse;
 import com.samadhan.dto.RideCostSummary;
+import com.samadhan.entity.DiscountSettings;
 import com.samadhan.entity.Subscription;
 import com.samadhan.enums.BikeModelEnum;
 import com.samadhan.enums.CarModelEnum;
@@ -18,6 +19,7 @@ import com.samadhan.enums.VehicleCategoryEnum;
 import com.samadhan.enums.VendorPickupVehicleEnum;
 import com.samadhan.enums.serviceTypeEnum;
 import com.samadhan.repository.PaymentRepository;
+import com.samadhan.repository.TransferRequestRepository;
 import com.samadhan.response.SubscriptionResponse;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -59,6 +61,17 @@ public class PaymentServiceImpl {
 
     @Autowired
     PaymentRepository PaymentRepo;
+
+    @Autowired
+    TransferRequestRepository transferRequestRepo;
+
+    // Same DB-backed config TransferRequestServiceImpl uses (discount_settings, via
+    // DiscountSettingsService) — read fresh here too since this is a read-only preview (no order
+    // exists yet to attach the real discount fields to) while that one is the authoritative
+    // calculation applied at actual booking time. Keeping both reads hitting the same row (rather
+    // than each caching its own copy) is what keeps preview and booking from ever disagreeing.
+    @Autowired
+    private DiscountSettingsService discountSettingsService;
 
     public RazorpayClient getPaymentClient() throws RazorpayException {
         return new RazorpayClient(key,secret);
@@ -338,7 +351,7 @@ public class PaymentServiceImpl {
 	public RideCostSummary getrideCostCalculation(String pickuplatitude, String pickuplongitude,
 			String destinationlatitude, String destinationlongitude, ParcelTypeEnum parcelType, CarModelEnum carModel,
 			BikeModelEnum bikeModel, Double parcelWeight, String cc, Double length, Double width, Double heigth, DimensionUnit dimensionUnit,
-			Boolean isMovable)
+			Boolean isMovable, Long userId)
 					throws JsonMappingException, JsonProcessingException {
 
 		String url = "https://maps.googleapis.com/maps/api/directions/json?origin=" + pickuplatitude + ","
@@ -454,7 +467,8 @@ public class PaymentServiceImpl {
 		    // COMMON VARIABLES
 		    //---------------------------------------------------------
 
-		    double distanceCharge = distanceInKm * perKmRate;
+		    // Flat 5% pricing increase across every distance tier (Bike/Car parcel).
+		    double distanceCharge = distanceInKm * perKmRate * 1.05;
 
 		    double fixedCharge = 0;
 
@@ -641,7 +655,8 @@ public class PaymentServiceImpl {
 		        	     weightMultiplier = 3.5 + Math.ceil((chargeableWeight - 500) / 100.0) * 0.2;
 		        	 }
 
-		        	 distanceCharge = distanceInKm * perKmRatePackage * weightMultiplier;
+		        	 // Flat 5% pricing increase across every distance tier (Package >100km).
+		        	 distanceCharge = distanceInKm * perKmRatePackage * weightMultiplier * 1.05;
 
 				        //-------------------------------------------------
 				        // Small Package
@@ -1205,6 +1220,22 @@ public class PaymentServiceImpl {
 
 		    rideSummary.setNonRunningCharge(nonRunningCharge);
 
+		    // First-order discount preview — purely informational (no order exists yet). totalCost
+		    // is deliberately left as the ORIGINAL, undiscounted figure: this is still what the
+		    // client sends back as rideCost if they go on to book, and the real discount is applied
+		    // exactly once, authoritatively, by TransferRequestServiceImpl#requestRideTransfer at
+		    // that point — applying it here too would double-discount. finalEstimatedCost is the
+		    // preview-only "what you'd actually pay" figure for display.
+		    DiscountSettings discountSettings = discountSettingsService.getSettings();
+		    if (discountSettings.isEnabled() && userId != null && transferRequestRepo.countActiveRequestsByUserId(userId) == 0) {
+		    	double discount = Math.round(Math.min(totalCost * discountSettings.getDiscountRate(),
+		    			discountSettings.getDiscountCapRupees()) * 100.0) / 100.0;
+		    	rideSummary.setFirstOrderDiscountApplied(true);
+		    	rideSummary.setFirstOrderDiscountAmount(discount);
+		    	rideSummary.setFirstOrderDiscountRatePercent(discountSettings.getDiscountRate() * 100.0);
+		    	rideSummary.setFinalEstimatedCost(Math.round((totalCost - discount) * 100.0) / 100.0);
+		    }
+
 		    return rideSummary;
 
 		
@@ -1299,7 +1330,7 @@ public class PaymentServiceImpl {
 	        Double pickupLat, Double pickupLng, Double destinationLat, Double destinationLng,
 	        Boolean helperRequired, Integer helperCount, VehicleCategoryEnum vehicleCategory,
 	        serviceTypeEnum serviceType, String homeType, String packingType,
-	        Integer fromFloor, Boolean liftAvailable) throws JsonMappingException, JsonProcessingException {
+	        Integer fromFloor, Boolean liftAvailable, Long userId) throws JsonMappingException, JsonProcessingException {
 
 	    List<BookVehicleCostResponse> list = new ArrayList<>();
 
@@ -1315,6 +1346,10 @@ public class PaymentServiceImpl {
 	    int distanceInMeters = root.path("routes").get(0).path("legs").get(0).path("distance").path("value").asInt();
 	    double distanceInKm = distanceInMeters / 1000.0;
 
+	    DiscountSettings discountSettings = discountSettingsService.getSettings();
+	    boolean isFirstOrder = discountSettings.isEnabled() && userId != null
+	            && transferRequestRepo.countActiveRequestsByUserId(userId) == 0;
+
 	    for (VendorPickupVehicleEnum vehicle : VendorPickupVehicleEnum.values()) {
 	        BookVehicleCostResponse cost = calculateVehicleFare(
 	                distanceInKm,
@@ -1326,6 +1361,19 @@ public class PaymentServiceImpl {
 	                packingType,     // NEW
 	                fromFloor,       // NEW
 	                liftAvailable);  // NEW
+
+	        // Preview-only — same reasoning as getrideCostCalculation: totalCost stays the real/
+	        // original figure (still sent back as rideCost at booking time), discount fields are
+	        // purely informational for display.
+	        if (isFirstOrder && cost.getTotalCost() != null) {
+	        	double discount = Math.round(Math.min(cost.getTotalCost() * discountSettings.getDiscountRate(),
+	        			discountSettings.getDiscountCapRupees()) * 100.0) / 100.0;
+	        	cost.setFirstOrderDiscountApplied(true);
+	        	cost.setFirstOrderDiscountAmount(discount);
+	        	cost.setFirstOrderDiscountRatePercent(discountSettings.getDiscountRate() * 100.0);
+	        	cost.setFinalEstimatedCost(Math.round((cost.getTotalCost() - discount) * 100.0) / 100.0);
+	        }
+
 	        list.add(cost);
 	    }
 
@@ -1617,31 +1665,34 @@ public class PaymentServiceImpl {
 
 	private double calculateDistanceCost(double distance, VehicleRateConfig config) {
 
+		double cost;
 		if (distance <= config.includedKm) {
-			return config.baseFare;
+			cost = config.baseFare;
+		} else {
+			cost = config.baseFare;
+			double remaining = distance - config.includedKm;
+
+			// Included Km -> 20 Km
+			double slab1 = Math.min(remaining, 20 - config.includedKm);
+			cost += slab1 * config.rate0To20;
+			remaining -= slab1;
+
+			// 20 -> 50 Km
+			if (remaining > 0) {
+				double slab2 = Math.min(remaining, 30);
+				cost += slab2 * config.rate20To50;
+				remaining -= slab2;
+			}
+
+			// Above 50 Km
+			if (remaining > 0) {
+				cost += remaining * config.rateAbove50;
+			}
 		}
 
-		double cost = config.baseFare;
-		double remaining = distance - config.includedKm;
-
-		// Included Km -> 20 Km
-		double slab1 = Math.min(remaining, 20 - config.includedKm);
-		cost += slab1 * config.rate0To20;
-		remaining -= slab1;
-
-		// 20 -> 50 Km
-		if (remaining > 0) {
-			double slab2 = Math.min(remaining, 30);
-			cost += slab2 * config.rate20To50;
-			remaining -= slab2;
-		}
-
-		// Above 50 Km
-		if (remaining > 0) {
-			cost += remaining * config.rateAbove50;
-		}
-
-		return cost;
+		// Flat 5% pricing increase across every distance tier (Book Vehicle + the
+		// Package <=100km path, which shares this same rate-config pricing).
+		return cost * 1.05;
 	}
 
 	// ---- NEW: home shifting labor cost by home size ----
