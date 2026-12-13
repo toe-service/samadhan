@@ -576,8 +576,8 @@ public class TransferRequestServiceImpl implements TransferRequestService{
 		alertLowWalletBalanceIfJustCrossed(balanceBeforeFee, wallet, transferVendor);
 
 		// Skip logging a zero-amount entry — e.g. a first-order-discount ride where the
-		// discount and TransferEaze's share both hit the Rs cap, leaving no bonus (see
-		// firstOrderWalletCreditTotal). A "+Rs0.00" row carries no information for the vendor
+		// capped discount exactly equals TransferEaze's commission, netting to zero (see
+		// firstOrderNetWalletEffect). A "+Rs0.00" row carries no information for the vendor
 		// and just clutters their wallet history; the balance update above still runs either way.
 		if (acceptanceFee != 0) {
 			WalletTransaction walletTransaction=new WalletTransaction();
@@ -814,38 +814,42 @@ public class TransferRequestServiceImpl implements TransferRequestService{
 		return vendor != null && vendor.getVendorStatus() == VendorStatusEnum.ACTIVE;
 	}
 
-	// Vendor's wallet bonus on a first-order-discounted ride: whatever's left of the ALREADY-
-	// CAPPED discount (transferdetails.getFirstOrderDiscountAmount(), set once at booking time —
-	// see requestRideTransfer) after subtracting TransferEaze's own share of the original ride
-	// cost (DiscountSettings.platformShareRate, itself capped at discountCapRupees since
-	// TransferEaze's share alone can exceed the cap on a big-ticket ride). This is purely a
-	// budget split for computing the bonus — TransferEaze's share is NOT a charge to the vendor's
-	// wallet; the vendor stays fee-free on these rides either way (see calculateAcceptanceFee/
-	// calculateCompletioneFee below). Naturally bounded by the discount cap, since the bonus can
-	// never exceed what's left of an already-capped number.
+	// Vendor's net wallet effect on a first-order-discounted ride: the ALREADY-CAPPED discount
+	// (transferdetails.getFirstOrderDiscountAmount(), set once at booking time — see
+	// requestRideTransfer) minus TransferEaze's FULL, UNCAPPED commission on the original ride
+	// cost (DiscountSettings.platformShareRate). Signed, not floored at 0:
+	//   - positive -> vendor is credited the difference (the capped discount more than covers
+	//     the commission TransferEaze would've normally taken)
+	//   - negative -> vendor is CHARGED the difference (the discount cap means TransferEaze isn't
+	//     funding the customer's full discount on this ride, so the vendor picks up the shortfall
+	//     via their normal commission, same as it would on a non-promotional ride)
+	// Callers negate this (see calculateAcceptanceFee/calculateCompletioneFee) so the shared
+	// "wallet -= fee" sites add to the balance on a credit and subtract on a charge, same
+	// mechanism either way.
 	//
-	// Example (30% discount / 10% platform share, both capped at Rs 1000): a Rs 7,450 ride's
-	// discount caps at Rs 1000; TransferEaze's share is min(745, 1000)=745; vendor bonus =
-	// 1000-745 = Rs 255. A Rs 20,000 ride: discount caps at Rs 1000; TransferEaze's share is
-	// min(2000, 1000)=1000 (also capped); vendor bonus = 1000-1000 = Rs 0.
-	private double firstOrderWalletCreditTotal(TransferRequestDetails transferdetails) {
+	// Examples (30% discount capped at Rs 1000, 10% platform share, uncapped): Rs 7,450 ride ->
+	// discount=1000, commission=745 -> net=+255 (credit). Rs 20,000 ride -> discount=1000,
+	// commission=2000 -> net=-1000 (CHARGE). Rs 22,000 ride -> discount=1000, commission=2200 ->
+	// net=-1200 (CHARGE).
+	private double firstOrderNetWalletEffect(TransferRequestDetails transferdetails) {
 		double discountAmount = transferdetails.getFirstOrderDiscountAmount() != null
 				? transferdetails.getFirstOrderDiscountAmount() : 0.0;
 		double originalRideCost = transferdetails.getRideCost() + discountAmount;
 		DiscountSettings settings = discountSettingsService.getSettings();
 		double platformShareRate = settings.getPlatformShareRate() != null ? settings.getPlatformShareRate() : 0.10;
-		double transferEazeShare = Math.min(originalRideCost * platformShareRate, settings.getDiscountCapRupees());
-		return Math.round(Math.max(0.0, discountAmount - transferEazeShare) * 100.0) / 100.0;
+		double trueCommission = originalRideCost * platformShareRate;
+		return Math.round((discountAmount - trueCommission) * 100.0) / 100.0;
 	}
 
 	private double calculateAcceptanceFee(TransferVendor vendor, TransferRequestDetails transferdetails) {
 
 		if (Boolean.TRUE.equals(transferdetails.getFirstOrderDiscountApplied())) {
-			// Charged twice per ride (accept + start) at the same 1:1:2 ratio as the normal
-			// accept:start:complete fee split — each contributes a quarter of the total credit,
-			// completion (below) the other half. Negative so the shared "wallet -= fee" call
-			// sites below add to the vendor's balance instead of deducting from it.
-			return Math.round(-(firstOrderWalletCreditTotal(transferdetails) * 0.25) * 100.0) / 100.0;
+			// Charged/credited twice per ride (accept + start) at the same 1:1:2 ratio as the
+			// normal accept:start:complete fee split — each contributes a quarter of the total
+			// net effect, completion (below) the other half. Negated so the shared
+			// "wallet -= fee" call sites below add to the vendor's balance on a credit (negative
+			// fee) and subtract on a charge (positive fee) — same mechanism either way.
+			return Math.round(-(firstOrderNetWalletEffect(transferdetails) * 0.25) * 100.0) / 100.0;
 		}
 
 		double rideCost=transferdetails.getRideCost();
@@ -857,7 +861,7 @@ public class TransferRequestServiceImpl implements TransferRequestService{
 	private double calculateCompletioneFee(TransferVendor vendor, TransferRequestDetails transferdetails) {
 
 		if (Boolean.TRUE.equals(transferdetails.getFirstOrderDiscountApplied())) {
-			return Math.round(-(firstOrderWalletCreditTotal(transferdetails) * 0.50) * 100.0) / 100.0;
+			return Math.round(-(firstOrderNetWalletEffect(transferdetails) * 0.50) * 100.0) / 100.0;
 		}
 
 		double rideCost=transferdetails.getRideCost();
