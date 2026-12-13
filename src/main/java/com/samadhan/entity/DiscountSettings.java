@@ -7,12 +7,12 @@ import javax.persistence.Table;
 
 // Single editable row (always id=1, see DiscountSettingsService) controlling the first-order
 // discount end to end: whether it's on, what % the customer gets off (discountRate, capped at
-// discountCapRupees), and what % of the ORIGINAL ride cost TransferEaze itself funds
-// (platformShareRate). The vendor's wallet bonus is NOT a separate stored rate -- it's always
-// "whatever's left of the capped discount after TransferEaze's share" (see
-// TransferRequestServiceImpl#firstOrderWalletCreditTotal), which is what naturally keeps the
-// bonus bounded by the same cap instead of needing its own. Edited straight in the DB today; no
-// admin endpoint wraps it yet.
+// discountCapRupees), and TransferEaze's own UNCAPPED commission rate on the original ride cost
+// (platformShareRate). The vendor's net wallet effect is NOT a separate stored rate -- it's
+// always "capped discount minus that full commission" (see
+// TransferRequestServiceImpl#firstOrderNetWalletEffect) -- a credit when the capped discount
+// covers the commission, a charge when it doesn't. Edited straight in the DB today; no admin
+// endpoint wraps it yet.
 @Entity
 @Table(name = "discount_settings")
 public class DiscountSettings {
