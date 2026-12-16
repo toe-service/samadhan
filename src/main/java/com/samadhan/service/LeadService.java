@@ -5,6 +5,7 @@ import java.util.List;
 
 import com.samadhan.entity.Lead;
 import com.samadhan.enums.LeadServiceTypeEnum;
+import com.samadhan.response.LeadResponse;
 
 public interface LeadService {
 
@@ -12,7 +13,11 @@ public interface LeadService {
 			String destinationLatitude, String destinationLongitude, String mobileNumber, LocalDate serviceDate,
 			LeadServiceTypeEnum serviceType, String serviceDetail);
 
-	List<Lead> getAllLeads();
+	// Scoped to the requesting vendor's city (TransferVendor.vendorCity matched against each
+	// lead's pickup address) and tagged with whether that vendor has already unlocked each one.
+	List<LeadResponse> getLeadsForVendor(Long vendorId);
 
-	long getLeadCount();
+	long getLeadCountForVendor(Long vendorId);
+
+	LeadResponse unlockLead(Long vendorId, Long leadId);
 }
