@@ -14,7 +14,10 @@ import javax.persistence.Table;
 import com.samadhan.enums.LeadServiceTypeEnum;
 
 @Entity
-@Table(name = "lead")
+// "lead" is a reserved word in MySQL 8.0.14+ (the LEAD() window function) — an unquoted
+// CREATE TABLE/INSERT against that name fails with a SQLGrammarException, so this uses the
+// plural instead of needing every query to backtick-quote the identifier.
+@Table(name = "leads")
 public class Lead {
 
 	@Id
