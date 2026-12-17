@@ -95,10 +95,37 @@ public class LeadServiceImpl implements LeadService {
 			return allLeads;
 		}
 
-		String cityLower = vendorCity.toLowerCase();
+		// Both vendorCity and lead.source are full free-text addresses (e.g. "Sector 73, Noida,
+		// Uttar Pradesh, India"), not bare city names — comparing the whole strings would only
+		// ever match an identical address. Extracting just the city segment (the part right before
+		// "State, India") lets a vendor in "Sector 73, Noida, ..." match a lead from
+		// "Sector 18, Noida, ...": same city, different sector.
+		String vendorCityToken = extractCityToken(vendorCity);
+		if (vendorCityToken == null || vendorCityToken.isBlank()) {
+			return allLeads;
+		}
+
 		return allLeads.stream()
-				.filter(lead -> lead.getSource() != null && lead.getSource().toLowerCase().contains(cityLower))
+				.filter(lead -> vendorCityToken.equalsIgnoreCase(extractCityToken(lead.getSource())))
 				.toList();
+	}
+
+	// "Sector 73, Noida, Uttar Pradesh, India" -> "Noida". Assumes the Indian-address convention
+	// of trailing "..., State, Country" — picks the segment third from the end so it still lands
+	// on the city regardless of how many area/sector segments come before it. Falls back to the
+	// first segment for shorter addresses (e.g. "Noida, Uttar Pradesh, India" or just "Noida").
+	private String extractCityToken(String address) {
+		if (address == null || address.isBlank()) {
+			return null;
+		}
+		String[] parts = address.split(",");
+		for (int i = 0; i < parts.length; i++) {
+			parts[i] = parts[i].trim();
+		}
+		if (parts.length >= 3) {
+			return parts[parts.length - 3];
+		}
+		return parts[0];
 	}
 
 	@Override
