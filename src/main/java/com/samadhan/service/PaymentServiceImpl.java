@@ -467,8 +467,8 @@ public class PaymentServiceImpl {
 		    // COMMON VARIABLES
 		    //---------------------------------------------------------
 
-		    // Flat 5% pricing increase across every distance tier (Bike/Car parcel).
-		    double distanceCharge = distanceInKm * perKmRate * 1.05;
+		    // Flat 10% pricing increase across every distance tier (Bike/Car parcel).
+		    double distanceCharge = distanceInKm * perKmRate * 1.10;
 
 		    double fixedCharge = 0;
 
@@ -655,8 +655,8 @@ public class PaymentServiceImpl {
 		        	     weightMultiplier = 3.5 + Math.ceil((chargeableWeight - 500) / 100.0) * 0.2;
 		        	 }
 
-		        	 // Flat 5% pricing increase across every distance tier (Package >100km).
-		        	 distanceCharge = distanceInKm * perKmRatePackage * weightMultiplier * 1.05;
+		        	 // Flat 10% pricing increase across every distance tier (Package >100km).
+		        	 distanceCharge = distanceInKm * perKmRatePackage * weightMultiplier * 1.10;
 
 				        //-------------------------------------------------
 				        // Small Package
@@ -1690,9 +1690,9 @@ public class PaymentServiceImpl {
 			}
 		}
 
-		// Flat 5% pricing increase across every distance tier (Book Vehicle + the
+		// Flat 10% pricing increase across every distance tier (Book Vehicle + the
 		// Package <=100km path, which shares this same rate-config pricing).
-		return cost * 1.05;
+		return cost * 1.10;
 	}
 
 	// ---- NEW: home shifting labor cost by home size ----
