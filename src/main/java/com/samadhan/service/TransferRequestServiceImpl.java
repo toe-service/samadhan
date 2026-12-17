@@ -1416,16 +1416,27 @@ public class TransferRequestServiceImpl implements TransferRequestService{
 	// request's shared persistence context, and blanking a field on an attached entity risks
 	// Hibernate dirty-checking it back into the database on some later transaction's commit.
 	// Detaching makes this mutation purely cosmetic, never persisted.
+	//
+	// Masks a COPY of UserDetails, never the instance returned by ride.getUserDetails() itself:
+	// within one persistence context Hibernate hands out the identical managed UserDetails object
+	// to every TransferRequestDetails row with the same user_id (its first-level cache is keyed by
+	// entity+PK). If the same customer has both a PENDING request and, say, an already-VEHICLE
+	// ASSIGNED one in this same result list, mutating the shared instance in place for the PENDING
+	// row silently masked the other row's contact info too, even though its own status never
+	// triggered masking — confirmed from a real case (#TR59901226, status VEHICLEASSIGNED, phone
+	// still shown as "90XXXXXX70" in the vendor's booking-details view).
 	private void maskCustomerContactForPendingRides(List<TransferRequestDetails> rides) {
 		for (TransferRequestDetails ride : rides) {
 			if (ride.getTransferStatus() != rideStatusEnum.PENDING) {
 				continue;
 			}
 			entityManager.detach(ride);
-			UserDetails userDetails = ride.getUserDetails();
-			if (userDetails != null) {
-				entityManager.detach(userDetails);
-				userDetails.setUserContactNumber(maskPhoneNumber(userDetails.getUserContactNumber()));
+			UserDetails original = ride.getUserDetails();
+			if (original != null) {
+				UserDetails masked = new UserDetails();
+				org.springframework.beans.BeanUtils.copyProperties(original, masked);
+				masked.setUserContactNumber(maskPhoneNumber(original.getUserContactNumber()));
+				ride.setUserDetails(masked);
 			}
 		}
 	}
