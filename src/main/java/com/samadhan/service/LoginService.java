@@ -42,6 +42,14 @@ public class LoginService {
     private static final String TEST_ACCOUNT_CONTACT_NUMBER = "914060test";
     private static final int TEST_ACCOUNT_OTP = 1234;
 
+    // Same fixed-OTP bypass, but deliberately NOT profile-gated — works in prod too, per explicit
+    // request, so the vendor site's "Get a Quote" form can be demoed/QA'd end-to-end against the
+    // live backend without a real SMS. Unlike TEST_ACCOUNT_CONTACT_NUMBER above, this is a real
+    // security trade-off: anyone who knows this number+OTP can "verify" as this account in
+    // production. Scoped to customer OTP only (generateAndSendOtp/isOtpValid below), not
+    // vendor/driver/vehicle login, which don't call this bypass check at all.
+    private static final String PROD_BYPASS_CONTACT_NUMBER = "9000000000";
+
     private static final Logger log = LoggerFactory.getLogger(LoginService.class);
 
     @Value("${sms.service.provider.url}")
@@ -154,6 +162,9 @@ public class LoginService {
     }
 
     private boolean isTestAccountBypassActive(String contactNumber) {
+        if (PROD_BYPASS_CONTACT_NUMBER.equals(contactNumber)) {
+            return true;
+        }
         return TEST_ACCOUNT_CONTACT_NUMBER.equals(contactNumber)
                 && !environment.acceptsProfiles(Profiles.of("prod"));
     }

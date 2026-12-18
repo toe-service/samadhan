@@ -113,6 +113,9 @@ public class SecurityConfig extends WebSecurityConfigurerAdapter {
                 // isn't a vendor/user action, so requiring a vendor/user JWT doesn't fit it.
                 .antMatchers(HttpMethod.POST, "/pay/admin/reconcile-payment").permitAll()
                 .antMatchers(HttpMethod.POST, "/transfer/requestRideTransfer").permitAll()
+                // Same reasoning as requestRideTransfer above: the "Get a Quote" form on the vendor
+                // website's home page is a public, no-login customer-facing page.
+                .antMatchers(HttpMethod.POST, "/lead/submitLead").permitAll()
                 .antMatchers(HttpMethod.POST, "/transferVendor/register-vendor").permitAll()
                 .antMatchers(HttpMethod.POST, "/transferVendor/password/forgot").permitAll()
                 .antMatchers(HttpMethod.POST, "/transferVendor/password/reset").permitAll()
